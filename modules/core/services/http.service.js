@@ -1,8 +1,18 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.1";
+import { NetworkService } from "./network.service.js?v=6.2";
 
 export class HttpService {
+  static shouldSkipTelemetry(url, trackNetwork = true) {
+    if (trackNetwork === false) return true;
+    const raw = typeof url === "string" ? url : String(url || "");
+    if (/\/api\/trending(?:[?#]|$)/i.test(raw)) return true;
+    if (/^https?:\/\/translate\.googleapis\.com\//i.test(raw)) return true;
+    return false;
+  }
+
   static async fetchWithTimeout(url, options = {}) {
-    const { timeoutMs = API_CONFIG.timeoutMs, signal = null, ...fetchOptions } = options;
+    const adaptiveTimeout = NetworkService.getAdaptiveConfig().timeoutMs;
+    const { timeoutMs = adaptiveTimeout, signal = null, trackNetwork = true, ...fetchOptions } = options;
+    const skipTelemetry = HttpService.shouldSkipTelemetry(url, trackNetwork);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const onAbort = () => controller.abort();
@@ -16,11 +26,23 @@ export class HttpService {
       }
     }
 
+    const startTime = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
-      return await fetch(url, {
+      const response = await fetch(url, {
         ...fetchOptions,
         signal: controller.signal
       });
+      if (!skipTelemetry) {
+        const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime;
+        NetworkService.recordFetchSample(elapsed, false);
+      }
+      return response;
+    } catch (err) {
+      if (!skipTelemetry && !(signal && signal.aborted)) {
+        const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime;
+        NetworkService.recordFetchSample(elapsed, true);
+      }
+      throw err;
     } finally {
       clearTimeout(timeoutId);
       if (signal) {

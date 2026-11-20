@@ -36,6 +36,104 @@ export class NetworkService {
     this.recentLatencies = [];
   }
 
+  static detectInitialSlowFromResources() {
+    if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") {
+      return false;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return false;
+    }
+    const pageOrigin = typeof window !== "undefined" && window.location ? window.location.origin : "";
+    try {
+      const navEntries = performance.getEntriesByType("navigation") || [];
+      const nav = navEntries[0];
+      const bootTimeMs = Math.max(
+        typeof performance.now === "function" ? performance.now() : 0,
+        nav && typeof nav.domContentLoadedEventEnd === "number" ? nav.domContentLoadedEventEnd : 0
+      );
+      if (nav && typeof nav.responseEnd === "number" && typeof nav.requestStart === "number" && nav.requestStart > 0) {
+        if (nav.responseEnd - nav.requestStart >= 1500) {
+          if (bootTimeMs >= 4000) {
+            this.initialSlowBoot = true;
+            this.hadSlowBoot = true;
+          }
+          return true;
+        }
+      }
+      const resources = performance.getEntriesByType("resource") || [];
+      let slowOwnResources = 0;
+      for (const entry of resources) {
+        if (!entry || typeof entry.name !== "string") continue;
+        if (pageOrigin && !entry.name.startsWith(pageOrigin)) continue;
+        const netTime = (typeof entry.responseEnd === "number" && typeof entry.requestStart === "number" && entry.requestStart > 0)
+          ? (entry.responseEnd - entry.requestStart)
+          : entry.duration;
+        if (typeof netTime === "number" && netTime >= 1000) {
+          slowOwnResources += 1;
+        }
+      }
+      if ((slowOwnResources >= 2 && bootTimeMs >= 3000) || (slowOwnResources >= 1 && bootTimeMs >= 4000)) {
+        if (bootTimeMs >= 4000) {
+          this.initialSlowBoot = true;
+          this.hadSlowBoot = true;
+        }
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  static recordFetchSample(durationMs, networkFailed = false) {
+    const prevSlow = this.isSlowNetwork();
+    const prevMediumOrSlow = this.isMediumOrSlowLatency();
+    const prevHadSlowBoot = this.hadSlowBoot;
+    if (!networkFailed && typeof durationMs === "number" && durationMs >= 0) {
+      this.recentLatencies.push(durationMs);
+      if (this.recentLatencies.length > 5) {
+        this.recentLatencies.shift();
+      }
+      if (this.hadSlowBoot && this.recentLatencies.length >= 3) {
+        const avg = this.recentLatencies.reduce((sum, v) => sum + v, 0) / this.recentLatencies.length;
+        if (avg < 300) {
+          this.hadSlowBoot = false;
+        }
+      }
+    }
+
+    const requiredFastStreak = this.initialSlowBoot ? 3 : 2;
+    const fastThresholdMs = this.initialSlowBoot ? 800 : 1200;
+    const singleShotSlowThreshold = this.hasStrongConnectionHint() ? 7000 : 4500;
+
+    if (durationMs >= singleShotSlowThreshold) {
+      this.observedSlow = true;
+      this.slowStreak = 2;
+      this.fastStreak = 0;
+    } else if (networkFailed || durationMs >= 2200) {
+      this.slowStreak += 1;
+      this.fastStreak = 0;
+      if (this.slowStreak >= 2) {
+        this.observedSlow = true;
+      }
+    } else if (!networkFailed && durationMs >= 0 && durationMs < fastThresholdMs) {
+      this.slowStreak = 0;
+      this.fastStreak += 1;
+      if (this.fastStreak >= requiredFastStreak) {
+        this.observedSlow = false;
+        this.initialSlowBoot = false;
+      }
+    } else if (!networkFailed && durationMs >= fastThresholdMs) {
+      this.fastStreak = 0;
+    }
+    const nextSlow = this.isSlowNetwork();
+    const nextMediumOrSlow = this.isMediumOrSlowLatency();
+    const nextHadSlowBoot = this.hadSlowBoot;
+    if (prevSlow !== nextSlow || prevMediumOrSlow !== nextMediumOrSlow || prevHadSlowBoot !== nextHadSlowBoot) {
+      this.notifyChange();
+    }
+  }
+
   static hasStrongConnectionHint() {
     const conn = this.getConnection();
     if (!conn || conn.saveData === true) return false;
@@ -151,6 +249,9 @@ export class NetworkService {
   static init() {
     if (this.initialized) return;
     this.initialized = true;
+    if (this.detectInitialSlowFromResources()) {
+      this.observedSlow = true;
+    }
     const conn = this.getConnection();
     if (conn && typeof conn.addEventListener === "function") {
       conn.addEventListener("change", () => {
