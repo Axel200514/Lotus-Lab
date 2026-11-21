@@ -1,8 +1,9 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.1";
-import { HttpService } from "../../core/services/http.service.js?v=6.1";
-import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.1";
+import { API_CONFIG } from "../../../app/app.config.js?v=6.2";
+import { HttpService } from "../../core/services/http.service.js?v=6.2";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.2";
+import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.2";
 
-const CACHE_KEY = "lotus_explore_cache_v33";
+const CACHE_KEY = "lotus_explore_cache_v34";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 
 export class ExploreService {
@@ -13,7 +14,7 @@ export class ExploreService {
     this.ideasMemoryCache = null;
     this.ideasMemoryTimestamp = 0;
     try {
-      for (let i = 1; i <= 32; i++) {
+      for (let i = 1; i <= 33; i++) {
         localStorage.removeItem(`lotus_explore_cache_v${i}`);
         if (i <= 31) {
           localStorage.removeItem(`lotus_ideas_cache_v${i}`);
@@ -106,9 +107,11 @@ export class ExploreService {
 
   async fetchExploreData() {
     try {
+      const adaptiveTimeout = Math.max(15000, NetworkService.getAdaptiveConfig().timeoutMs);
       const res = await HttpService.fetchWithTimeout(API_CONFIG.trendingEndpoint, {
         cache: "no-store",
-        timeoutMs: 15000
+        timeoutMs: adaptiveTimeout,
+        trackNetwork: false
       });
 
       if (!res.ok) return { boards: [], popularSections: [] };
@@ -302,6 +305,7 @@ export class ExploreService {
       tag: topic.tag,
       query: topic.query,
       previewUrl: topic.previewUrl,
+      thumbnailUrl: deriveSafebooruThumbnailUrl(topic.previewUrl) || topic.previewUrl,
       badge: "Idea for you"
     }));
   }
@@ -518,8 +522,9 @@ export class ExploreService {
 
     try {
       const randomPage = Math.floor(Math.random() * 25) + 1;
+      const adaptiveTimeout = Math.max(6000, NetworkService.getAdaptiveConfig().timeoutMs);
       const res = await HttpService.fetchWithTimeout(`${API_CONFIG.safebooruProxyEndpoint}?tags=&page=${randomPage}&limit=50`, {
-        timeoutMs: 6000
+        timeoutMs: adaptiveTimeout
       });
       if (res.ok) {
         const posts = await res.json();
@@ -587,8 +592,9 @@ export class ExploreService {
   async fetchSectionForTag(tag, page = 1) {
     try {
       const fetchPosts = async (targetPage) => {
+        const adaptiveTimeout = Math.max(6000, NetworkService.getAdaptiveConfig().timeoutMs);
         const res = await HttpService.fetchWithTimeout(`${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(tag)}&page=${targetPage}&limit=16`, {
-          timeoutMs: 6000
+          timeoutMs: adaptiveTimeout
         });
         if (!res.ok) return [];
         const data = await res.json();
@@ -621,6 +627,10 @@ export class ExploreService {
       for (const p of posts) {
         const url = p.sample_url || p.preview_url || p.file_url;
         if (!url || /\.(gif|mp4|webm)$/i.test(url)) continue;
+        const derivedThumb = p.directory && p.image
+          ? `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.[^.]+$/, ".jpg")}`
+          : "";
+        const thumbUrl = p.preview_url || derivedThumb || deriveSafebooruThumbnailUrl(url) || url;
         const hash = extractHash(p, url);
         if (seenHashes.has(hash)) continue;
 
@@ -652,6 +662,7 @@ export class ExploreService {
         acceptedArtworks.push({ ratio, tags: new Set(tags) });
         thumbnails.push({
           url,
+          thumbnailUrl: thumbUrl,
           width: w,
           height: h
         });

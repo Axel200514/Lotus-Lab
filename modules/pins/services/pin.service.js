@@ -1,7 +1,8 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.1";
-import { HttpService } from "../../core/services/http.service.js?v=6.1";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.1";
-import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.1";
+import { API_CONFIG } from "../../../app/app.config.js?v=6.2";
+import { HttpService } from "../../core/services/http.service.js?v=6.2";
+import { NetworkService } from "../../core/services/network.service.js?v=6.2";
+import { PinModel } from "../../shared/models/pin.model.js?v=6.2";
+import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.2";
 
 const MAX_CACHE_ENTRIES = 100;
 const SPANISH_WORDS_REGEX = /\b(?:paisaje|bosque|espada|gato|perro|chica|chico|mujer|hombre|noche|cielo|playa|flores|fuego|agua|hielo|nieve|oscuridad|estrella|ciudad|castillo|escuela|vestido|cabello|alas|demonio|bruja|caballero|guerrero|princesa|armadura|fondo|pantalla|dibujo|retrato|atardecer|montana|espacio|guitarra|sombrero)\b/i;
@@ -38,12 +39,36 @@ export class PinService {
 
   resetSession() {
     this.sessionOffset = Math.floor(Math.random() * 1500) + 1;
+    this.feedCursorPage = ((this.sessionOffset - 1) % 1000) + 1;
+    this.feedBuffer = [];
+    this.emergencyStep = 0;
     this.sessionSeenIds = StorageUtils.getFeedSeenIds();
     this.sessionSeenArtworks = new Set();
+    this.sessionRecentFeedPins = [];
     this.resetTopicSession();
     this.resetSearchSession();
     if (this.cache) {
       this.cache.clear();
+    }
+  }
+
+  nextFeedPage() {
+    if (!this.feedCursorPage || this.feedCursorPage < 1) {
+      this.feedCursorPage = ((this.sessionOffset - 1) % 1000) + 1;
+    }
+    const page = this.feedCursorPage;
+    this.feedCursorPage = (this.feedCursorPage % 1000) + 1;
+    return page;
+  }
+
+  recycleSeenIfOverloaded() {
+    if (this.sessionSeenIds.size > 600) {
+      const keep = Array.from(this.sessionSeenIds).slice(-300);
+      this.sessionSeenIds = new Set(keep);
+    }
+    if (this.sessionSeenArtworks.size > 600) {
+      const keepArt = Array.from(this.sessionSeenArtworks).slice(-300);
+      this.sessionSeenArtworks = new Set(keepArt);
     }
   }
 
@@ -94,7 +119,7 @@ export class PinService {
 
     try {
       const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=es&tl=en&dt=t&q=${encodeURIComponent(clean)}`;
-      const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 2000 });
+      const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 2000, trackNetwork: false });
 
       if (res.ok) {
         const text = await res.text();
@@ -164,7 +189,7 @@ export class PinService {
   async translateToRomaji(text) {
     try {
       const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ja&dt=t&dt=rm&q=${encodeURIComponent(text)}`;
-      const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 2000 });
+      const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 2000, trackNetwork: false });
       if (res.ok) {
         const data = await res.json();
         const romaji = data[0]?.find((item) => item && item[2])?.[2] || "";
@@ -273,10 +298,11 @@ export class PinService {
   async executeSafebooruFetch(tag, page = 1, limit = API_CONFIG.defaultLimit, retryCount = 2, signal = null) {
     const cleanTag = (tag || "").trim();
     const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(cleanTag)}&page=${page}&limit=${limit}`;
+    const timeoutMs = NetworkService.getAdaptiveConfig().timeoutMs;
     for (let attempt = 0; attempt <= retryCount; attempt++) {
       if (signal && signal.aborted) return [];
       try {
-        const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 9500, signal });
+        const res = await HttpService.fetchWithTimeout(url, { timeoutMs, signal });
 
         if (res.ok) {
           const text = await res.text();
@@ -304,8 +330,9 @@ export class PinService {
     }
 
     const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=id:${encodeURIComponent(cleanId)}&limit=1`;
+    const timeoutMs = Math.max(5000, NetworkService.getAdaptiveConfig().timeoutMs);
     try {
-      const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 5000 });
+      const res = await HttpService.fetchWithTimeout(url, { timeoutMs });
 
       if (res.ok) {
         const text = await res.text();
@@ -325,56 +352,77 @@ export class PinService {
   }
 
   async getFeedPins(page = 1, limit = API_CONFIG.defaultLimit, signal = null) {
-    const targetPage = ((page + this.sessionOffset - 1) % 1000) + 1;
-    const list = await this.fetchSafebooru("", targetPage, limit, signal);
     const seen = new Set();
     const seenArtworks = new Set();
     const combined = [];
     const feedSeen = StorageUtils.getFeedSeenIds();
+    const minSatisfactory = Math.min(limit, Math.max(6, Math.ceil(limit * 0.75)));
+    const maxBufferSize = 48;
 
-    for (const item of list) {
-      if (!item || !item.id) continue;
+    const pushBuffer = (item) => {
+      if (!item || !item.id || this.feedBuffer.length >= maxBufferSize) return;
       const artKey = item.artworkKey || item.id;
-      if (
-        !this.sessionSeenIds.has(item.id) && !this.sessionSeenArtworks.has(artKey) && !feedSeen.has(item.id) && !seen.has(item.id)
-      ) {
-        seen.add(item.id);
-        this.sessionSeenArtworks.add(artKey);
-        this.sessionSeenIds.add(item.id);
-        combined.push(item);
+      const exists = this.feedBuffer.some((b) => b.id === item.id || (b.artworkKey || b.id) === artKey || isArtworkDuplicate(b, item));
+      if (!exists) {
+        this.feedBuffer.push(item);
       }
-    }
+    };
 
-    if (combined.length < limit) {
-      const fallback = await this.fetchSafebooru("", targetPage + 1, limit, signal);
-      for (const item of fallback) {
+    const collectItems = (items, allowSeen = false) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+      for (const item of items) {
         if (!item || !item.id) continue;
         const artKey = item.artworkKey || item.id;
-        if (
-          !this.sessionSeenIds.has(item.id) && !this.sessionSeenArtworks.has(artKey) && !feedSeen.has(item.id) && !seen.has(item.id)
-        ) {
-          seen.add(item.id);
-          this.sessionSeenArtworks.add(artKey);
-          this.sessionSeenIds.add(item.id);
-          combined.push(item);
-          if (combined.length >= limit) break;
+        if (seen.has(item.id) || seenArtworks.has(artKey)) continue;
+        if (!allowSeen && (this.sessionSeenIds.has(item.id) || this.sessionSeenArtworks.has(artKey) || feedSeen.has(item.id))) {
+          continue;
         }
-      }
-    }
-
-    if (combined.length === 0) {
-      const emergency = await this.fetchSafebooru("", 1, limit, signal);
-      for (const item of emergency) {
-        if (!item || !item.id) continue;
-        const artKey = item.artworkKey || item.id;
-        if (!seen.has(item.id) && !seenArtworks.has(artKey)) {
+        if (combined.some((existing) => isArtworkDuplicate(existing, item))) {
+          continue;
+        }
+        if (!allowSeen && Array.isArray(this.sessionRecentFeedPins) && this.sessionRecentFeedPins.some((recent) => isArtworkDuplicate(recent, item))) {
+          continue;
+        }
+        if (combined.length < limit) {
           seen.add(item.id);
           seenArtworks.add(artKey);
-          this.sessionSeenArtworks.add(artKey);
           this.sessionSeenIds.add(item.id);
+          this.sessionSeenArtworks.add(artKey);
           combined.push(item);
+        } else if (!allowSeen) {
+          pushBuffer(item);
         }
       }
+    };
+
+    if (Array.isArray(this.feedBuffer) && this.feedBuffer.length > 0) {
+      const staged = this.feedBuffer;
+      this.feedBuffer = [];
+      collectItems(staged, false);
+    }
+
+    if (combined.length < minSatisfactory && (!signal || !signal.aborted)) {
+      const targetPage = this.nextFeedPage();
+      const list = await this.fetchSafebooru("", targetPage, limit, signal);
+      collectItems(list, false);
+    }
+
+    if (combined.length < minSatisfactory && (!signal || !signal.aborted)) {
+      const refillPage = this.nextFeedPage();
+      const fallback = await this.fetchSafebooru("", refillPage, limit, signal);
+      collectItems(fallback, false);
+    }
+
+    if (combined.length < Math.min(limit, 8) && (!signal || !signal.aborted)) {
+      this.recycleSeenIfOverloaded();
+      this.emergencyStep = (this.emergencyStep || 0) + 1;
+      const emergencyPage = ((this.feedCursorPage + this.emergencyStep * 29) % 900) + 1;
+      const emergency = await this.fetchSafebooru("", emergencyPage, limit, signal);
+      collectItems(emergency, true);
+    }
+
+    if (combined.length > 0) {
+      this.sessionRecentFeedPins = [...(this.sessionRecentFeedPins || []), ...combined].slice(-48);
     }
 
     return {
@@ -740,10 +788,11 @@ export class PinService {
     const fetchTag = async (tag) => {
       if (signal && signal.aborted) return [];
       const clean = tag.replace(/[*]+/g, "").trim();
-      const fetchAmount = Math.max(24, limit * 3);
+      const fetchAmount = Math.max(18, limit * 3);
       const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(clean)}&page=${page}&limit=${fetchAmount}`;
+      const relatedTimeoutMs = NetworkService.getAdaptiveConfig().relatedTimeoutMs;
       try {
-        const res = await HttpService.fetchWithTimeout(url, { timeoutMs: 4500, signal });
+        const res = await HttpService.fetchWithTimeout(url, { timeoutMs: relatedTimeoutMs, signal });
         if (res.ok) {
           const text = await res.text();
           const safeText = (text || "").trim();
@@ -778,7 +827,8 @@ export class PinService {
     }
 
     if (results.length < limit && queryTags.length > 1 && (!signal || !signal.aborted)) {
-      const secondaryTags = queryTags.slice(1, 4);
+      const maxSecondary = NetworkService.isSlowNetwork() ? 2 : 4;
+      const secondaryTags = queryTags.slice(1, maxSecondary);
       const settled = await Promise.allSettled(secondaryTags.map((t) => fetchTag(t)));
       for (const entry of settled) {
         if (results.length >= limit) break;
