@@ -1,4 +1,5 @@
-import { isCharacterTag } from "../utils/storage.utils.js?v=6.1";
+import { isCharacterTag } from "../utils/storage.utils.js?v=6.2";
+import { deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.2";
 
 const decodeHtmlEntities = (str) => {
   if (typeof str !== "string" || !str.includes("&")) return str || "";
@@ -26,9 +27,15 @@ export class PinModel {
     this.character = data.character || "";
     const rawImg = data.previewUrl || data.image || data.sampleUrl || data.fullUrl || "";
     this.previewUrl = isSafeHttpUrl(rawImg) ? rawImg.trim() : "";
-    this.thumbnailUrl = isSafeHttpUrl(data.thumbnailUrl) ? data.thumbnailUrl.trim() : this.previewUrl;
     this.sampleUrl = isSafeHttpUrl(data.sampleUrl) ? data.sampleUrl.trim() : this.previewUrl;
     this.fullUrl = isSafeHttpUrl(data.fullUrl) ? data.fullUrl.trim() : (this.sampleUrl || this.previewUrl);
+    this.hasSample = typeof data.hasSample === "boolean"
+      ? data.hasSample
+      : !(/\/images\//i.test(this.sampleUrl) && !/\/samples\//i.test(this.sampleUrl));
+    const derivedThumb = deriveSafebooruThumbnailUrl(this.previewUrl || this.sampleUrl || this.fullUrl);
+    this.thumbnailUrl = isSafeHttpUrl(data.thumbnailUrl)
+      ? data.thumbnailUrl.trim()
+      : (derivedThumb || this.previewUrl);
     this.width = Number(data.width) || 1200;
     this.height = Number(data.height) || 1600;
     this.tags = Array.isArray(data.tags)
@@ -84,6 +91,9 @@ export class PinModel {
     if (this.character) {
       compact.character = this.character;
     }
+    if (this.thumbnailUrl && this.thumbnailUrl !== compact.image) {
+      compact.thumbnailUrl = this.thumbnailUrl;
+    }
     if (this.fullUrl && this.fullUrl !== compact.image) {
       compact.fullUrl = this.fullUrl;
     }
@@ -134,9 +144,13 @@ export class PinModel {
 
     const fileUrl = item.file_url || (item.directory && item.image ? `https://safebooru.org/images/${item.directory}/${item.image}` : "");
     const sampleUrl = item.sample_url || (item.sample && item.directory && item.image ? `https://safebooru.org/samples/${item.directory}/sample_${item.image.replace(/\.[^.]+$/, ".jpg")}` : fileUrl);
-    const thumbUrl = item.preview_url || "";
+    const hasSample = Boolean(item.sample) || /\/samples\//i.test(sampleUrl);
+    const derivedThumb = item.directory && item.image && !/\.gif$/i.test(item.image)
+      ? `https://safebooru.org/thumbnails/${item.directory}/thumbnail_${item.image.replace(/\.[^.]+$/, ".jpg")}`
+      : "";
+    const thumbUrl = item.preview_url || derivedThumb || deriveSafebooruThumbnailUrl(sampleUrl || fileUrl) || "";
     const full = fileUrl || sampleUrl || thumbUrl;
-    const preview = sampleUrl || fileUrl || thumbUrl;
+    const preview = sampleUrl || thumbUrl || fileUrl;
     const formattedTags = rawTags.slice(0, 16);
 
     const src = (item.source || "").trim();
@@ -227,8 +241,10 @@ export class PinModel {
       title: cleanTitle,
       character: characterTag,
       previewUrl: preview,
+      thumbnailUrl: thumbUrl || preview,
       fullUrl: full,
       sampleUrl: sampleUrl,
+      hasSample,
       width: Number(item.width) || 1200,
       height: Number(item.height) || 1600,
       tags: formattedTags,

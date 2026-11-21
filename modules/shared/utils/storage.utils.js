@@ -58,7 +58,10 @@ export const isArtworkDuplicate = (a, b) => {
     const union = setA.size + setB.size - common;
     const jaccard = union > 0 ? common / union : 0;
 
-    if (a.width === b.width && a.height === b.height && a.width > 0 && jaccard >= 0.75 && common >= 11) return true;
+    if (a.width === b.width && a.height === b.height && a.width > 0) {
+      if (jaccard >= 0.75 && common >= 11) return true;
+      if (jaccard >= 0.8 && common >= 8) return true;
+    }
     if (ratioDiff < 0.01 && a.width > 0 && b.width > 0 && jaccard >= 0.85 && common >= 13) return true;
   }
 
@@ -107,6 +110,7 @@ export class StorageUtils {
         width: pin.width,
         height: pin.height,
         ...(pin.artworkKey && pin.artworkKey !== defaultKey ? { artworkKey: pin.artworkKey } : {}),
+        ...(pin.thumbnailUrl && pin.thumbnailUrl !== (pin.previewUrl || pin.sampleUrl || pin.image) ? { thumbnailUrl: pin.thumbnailUrl } : {}),
         ...(pin.fullUrl && pin.fullUrl !== (pin.previewUrl || pin.sampleUrl || pin.image) ? { fullUrl: pin.fullUrl } : {}),
         ...(pin.author && pin.author !== "Visual Artist" ? { author: pin.author } : {}),
         ...(pin.authorHref ? { authorHref: pin.authorHref } : {}),
@@ -144,6 +148,7 @@ export class StorageUtils {
       id: String(pin.id),
       title: pin.title || "",
       previewUrl: pin.previewUrl || pin.sampleUrl || "",
+      ...(pin.thumbnailUrl ? { thumbnailUrl: pin.thumbnailUrl } : {}),
       tags: cleanTags
     });
     const capped = list.slice(0, 30);
