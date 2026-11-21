@@ -25,20 +25,59 @@
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
+.pin-media-wrapper:not(.is-loaded)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.05) 50%, transparent 75%);
+  background-size: 200% 100%;
+  animation: pin-shimmer 1.6s infinite linear;
+  pointer-events: none;
+}
+
+body.data-saver-active .pin-media-wrapper:not(.is-loaded)::before {
+  animation: none;
+}
+
+@keyframes pin-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 .pin-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
   opacity: 0;
-  transform: scale(0.96);
-  transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1);
   image-rendering: auto;
+}
+
+.pin-image.is-cached {
+  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .pin-image.loaded {
   opacity: 1;
-  transform: scale(1);
+}
+
+.pin-image-hires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 220ms ease-out, transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  image-rendering: auto;
+}
+
+.pin-image-hires.loaded {
+  opacity: 1;
 }
 
 .pin-image.error {
@@ -46,13 +85,37 @@
   filter: grayscale(1);
 }
 
-.pin-card:hover .pin-image.loaded {
+.pin-retry-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: rgba(15, 17, 21, 0.85);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), transform var(--transition-spring);
+}
+
+.pin-retry-btn:hover {
+  background: rgba(236, 72, 153, 0.9);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.pin-card:hover .pin-image.loaded,
+.pin-card:hover .pin-image-hires.loaded {
   transform: scale(1.02);
 }
 
 .pin-overlay {
   position: absolute;
   inset: 0;
+  z-index: 2;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.18) 0%, transparent 35%);
   display: flex;
   align-items: flex-end;
@@ -123,7 +186,8 @@
   .pin-card:hover {
     transform: none;
   }
-  .pin-card:hover .pin-image {
+  .pin-card:hover .pin-image,
+  .pin-card:hover .pin-image-hires {
     transform: none;
   }
   .pin-media-wrapper {
