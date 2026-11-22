@@ -1,6 +1,7 @@
-import { showToast, copyToClipboard } from "../../../shared/utils/ui.utils.js?v=6.1";
-import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.1";
-import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.1";
+import { showToast, copyToClipboard } from "../../../shared/utils/ui.utils.js?v=6.2";
+import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.2";
+import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.2";
+import { NetworkService } from "../../../core/services/network.service.js?v=6.2";
 
 export class PinListComponent {
   constructor(container, template, savedService, callbacks = {}) {
@@ -12,8 +13,32 @@ export class PinListComponent {
     this.columns = [];
     this.columnHeights = [];
     this.renderedPins = [];
-    this.thresholdObserver = null;
+    this.batchSeq = 0;
+    this.lastBatchStats = { id: 0, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
+    this.batchReadyTimer = null;
     this.initColumns();
+  }
+
+  clearBatchReadyTimer() {
+    if (this.batchReadyTimer) {
+      clearTimeout(this.batchReadyTimer);
+      this.batchReadyTimer = null;
+    }
+  }
+
+  isBatchVisualReady() {
+    const stats = this.lastBatchStats;
+    if (!stats || stats.total === 0 || stats.notifiedReady) return true;
+    const config = NetworkService.getAdaptiveConfig();
+    const minRatio = typeof config.visualGateMinRatio === "number" ? config.visualGateMinRatio : 0.7;
+    const maxWaitMs = typeof config.visualGateMaxWaitMs === "number" ? config.visualGateMaxWaitMs : 4500;
+    if (stats.settled / stats.total >= minRatio) {
+      return true;
+    }
+    if (Date.now() - stats.renderedAt >= maxWaitMs) {
+      return true;
+    }
+    return false;
   }
 
   getOptimalColumnCount() {
@@ -40,10 +65,8 @@ export class PinListComponent {
   }
 
   clear() {
-    if (this.thresholdObserver) {
-      this.thresholdObserver.disconnect();
-      this.thresholdObserver = null;
-    }
+    this.clearBatchReadyTimer();
+    this.lastBatchStats = { id: ++this.batchSeq, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
     if (this.cardComponent && typeof this.cardComponent.disconnectAll === "function") {
       this.cardComponent.disconnectAll();
     }
@@ -52,10 +75,7 @@ export class PinListComponent {
   }
 
   destroy() {
-    if (this.thresholdObserver) {
-      this.thresholdObserver.disconnect();
-      this.thresholdObserver = null;
-    }
+    this.clearBatchReadyTimer();
     if (this.cardComponent && typeof this.cardComponent.disconnectAll === "function") {
       this.cardComponent.disconnectAll();
     }
@@ -72,55 +92,52 @@ export class PinListComponent {
 
   handleResize() {
     const needed = this.getOptimalColumnCount();
-    if (needed !== this.columns.length && this.renderedPins.length > 0) {
-      const pinsToReRender = [...this.renderedPins];
-      this.clear();
-      this.renderPins(pinsToReRender, { trackFeedSeen: false });
-    } else if (needed !== this.columns.length) {
+    if (needed === this.columns.length) return;
+    if (this.renderedPins.length === 0) {
       this.initColumns();
-    }
-  }
-
-  setupThresholdObserver() {
-    if (this.thresholdObserver) {
-      this.thresholdObserver.disconnect();
-      this.thresholdObserver = null;
+      return;
     }
 
-    if (typeof this.callbacks.onThresholdReach !== "function") return;
-    if (this.renderedPins.length === 0) return;
-
-    const targetIndex = this.renderedPins.length >= 15
-      ? this.renderedPins.length - 10
-      : -1;
-
-    if (targetIndex < 0) return;
-
-    const targetPin = this.renderedPins[targetIndex];
-    if (!targetPin || !targetPin.id) return;
-
-    const targetCard = this.container.querySelector(`.pin-card[data-id="${targetPin.id}"]`);
-    if (!targetCard) return;
-
-    if (!("IntersectionObserver" in window)) return;
-
-    this.thresholdObserver = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry && entry.isIntersecting) {
-          if (this.thresholdObserver) {
-            this.thresholdObserver.disconnect();
-            this.thresholdObserver = null;
-          }
-          this.callbacks.onThresholdReach();
+    const existingCards = new Map();
+    for (const col of this.columns) {
+      const children = Array.from(col.children || []);
+      for (const child of children) {
+        if (child && child.dataset && child.dataset.id) {
+          existingCards.set(child.dataset.id, child);
         }
-      },
-      {
-        rootMargin: "0px"
       }
-    );
+    }
 
-    this.thresholdObserver.observe(targetCard);
+    this.initColumns();
+    const colFragments = this.columns.map(() => document.createDocumentFragment());
+    const missingPins = [];
+
+    for (const pin of this.renderedPins) {
+      const cardEl = pin && pin.id ? existingCards.get(pin.id) : null;
+      if (!cardEl) {
+        missingPins.push(pin);
+        continue;
+      }
+      let shortest = 0;
+      for (let i = 1; i < this.columns.length; i++) {
+        if (this.columnHeights[i] < this.columnHeights[shortest]) {
+          shortest = i;
+        }
+      }
+      colFragments[shortest].appendChild(cardEl);
+      const ratio = pin.height && pin.width ? pin.height / pin.width : 1.33;
+      this.columnHeights[shortest] += ratio;
+    }
+
+    this.columns.forEach((col, idx) => {
+      col.appendChild(colFragments[idx]);
+    });
+
+    if (missingPins.length > 0) {
+      const existingIds = new Set(existingCards.keys());
+      this.renderedPins = this.renderedPins.filter((p) => p && existingIds.has(p.id));
+      this.renderPins(missingPins, { trackFeedSeen: false });
+    }
   }
 
   renderPins(pins = [], options = {}) {
@@ -131,6 +148,36 @@ export class PinListComponent {
     }
 
     const colFragments = this.columns.map(() => document.createDocumentFragment());
+    const isInitialBatch = this.renderedPins.length === 0;
+    const adaptiveConfig = NetworkService.getAdaptiveConfig();
+    const colCount = this.columns.length || this.getOptimalColumnCount();
+    const priorityLimit = adaptiveConfig.isDataSaver
+      ? Math.min(4, colCount * 2)
+      : Math.max(4, colCount * 2);
+    let renderedInBatch = 0;
+
+    this.clearBatchReadyTimer();
+    const batchId = ++this.batchSeq;
+    const batchStats = {
+      id: batchId,
+      total: 0,
+      settled: 0,
+      renderedAt: Date.now(),
+      notifiedReady: false
+    };
+    this.lastBatchStats = batchStats;
+    let loopFinished = false;
+
+    const notifyIfReady = () => {
+      if (!loopFinished || this.lastBatchStats.id !== batchId || batchStats.notifiedReady) return;
+      if (this.isBatchVisualReady()) {
+        batchStats.notifiedReady = true;
+        this.clearBatchReadyTimer();
+        if (typeof this.callbacks.onBatchVisualReady === "function") {
+          this.callbacks.onBatchVisualReady();
+        }
+      }
+    };
 
     pins.forEach((pin) => {
       if (!pin || !pin.id) return;
@@ -138,6 +185,8 @@ export class PinListComponent {
 
       this.renderedPins.push(pin);
       const isSaved = this.savedService.isSaved(pin.id);
+      const isPriority = isInitialBatch && renderedInBatch < priorityLimit;
+      renderedInBatch += 1;
       const cardNode = this.cardComponent.render(pin, isSaved, {
         onClick: this.callbacks.onPinClick,
         onToggleSave: (p) => this.savedService.toggleSave(p),
@@ -159,6 +208,13 @@ export class PinListComponent {
           await copyToClipboard(shareUrl);
           showToast("Link copied to clipboard!");
         }
+      }, {
+        isPriority,
+        onBaseSettled: () => {
+          if (this.lastBatchStats.id !== batchId) return;
+          batchStats.settled += 1;
+          notifyIfReady();
+        }
       });
 
       let shortest = 0;
@@ -177,6 +233,30 @@ export class PinListComponent {
       col.appendChild(colFragments[idx]);
     });
 
+    batchStats.total = renderedInBatch;
+    loopFinished = true;
+    if (renderedInBatch === 0) {
+      batchStats.notifiedReady = true;
+    } else if (this.isBatchVisualReady()) {
+      batchStats.notifiedReady = true;
+      if (typeof this.callbacks.onBatchVisualReady === "function") {
+        this.callbacks.onBatchVisualReady();
+      }
+    } else {
+      const maxWaitMs = NetworkService.getAdaptiveConfig().visualGateMaxWaitMs || 4500;
+      this.batchReadyTimer = setTimeout(() => {
+        this.batchReadyTimer = null;
+        if (this.lastBatchStats.id !== batchId || batchStats.notifiedReady) return;
+        batchStats.notifiedReady = true;
+        if (typeof this.callbacks.onBatchVisualReady === "function") {
+          this.callbacks.onBatchVisualReady();
+        }
+      }, maxWaitMs);
+      if (this.batchReadyTimer && typeof this.batchReadyTimer.unref === "function") {
+        this.batchReadyTimer.unref();
+      }
+    }
+
     const shouldTrack = options.trackFeedSeen !== undefined
       ? Boolean(options.trackFeedSeen)
       : (typeof this.callbacks.shouldTrackFeedSeen === "function"
@@ -186,7 +266,5 @@ export class PinListComponent {
     if (shouldTrack) {
       StorageUtils.addFeedSeenIds(pins.filter((p) => p && p.id).map((p) => p.id));
     }
-
-    this.setupThresholdObserver();
   }
 }

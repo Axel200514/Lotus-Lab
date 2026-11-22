@@ -1,4 +1,5 @@
-import { showToast } from "../../../shared/utils/ui.utils.js?v=6.1";
+import { showToast } from "../../../shared/utils/ui.utils.js?v=6.2";
+import { NetworkService } from "../../../core/services/network.service.js?v=6.2";
 
 export class SavedListComponent {
   constructor(pinListComponent, savedService, loaderComponent, onExploreClick) {
@@ -10,7 +11,7 @@ export class SavedListComponent {
     this.importBtn = document.getElementById("saved-import-btn");
     this.exportBtn = document.getElementById("saved-export-btn");
     this.fileInput = document.getElementById("saved-import-input");
-    this.pageSize = 24;
+    this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.allSavedPins = [];
     this.initActions();
   }
@@ -125,6 +126,7 @@ export class SavedListComponent {
   }
 
   render() {
+    this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.pinListComponent.clear();
     this.allSavedPins = this.savedService.getSavedPins();
     this.updateCount(this.allSavedPins.length);
