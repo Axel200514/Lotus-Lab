@@ -1,9 +1,59 @@
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.2";
-import { canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.2";
+import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.2";
 
 export class PinCardComponent {
   constructor(template) {
     this.template = template;
+    this.observers = new Set();
+    this.upgradeTriggers = new Set();
+    this.retryTimers = new Set();
+    this.upgradeQueueManager = new ImageUpgradeQueue();
+  }
+
+  get upgradeQueue() {
+    return this.upgradeQueueManager.queue;
+  }
+
+  get activeUpgrades() {
+    return this.upgradeQueueManager.active;
+  }
+
+  disconnectAll() {
+    for (const obs of this.observers) {
+      obs.disconnect();
+    }
+    this.observers.clear();
+    this.upgradeTriggers.clear();
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
+    this.upgradeQueueManager.reset();
+  }
+
+  getMaxConcurrentUpgrades() {
+    return this.upgradeQueueManager.getMaxConcurrent();
+  }
+
+  flushUpgradeQueue() {
+    this.upgradeQueueManager.flush();
+  }
+
+  enqueueUpgrade(task) {
+    this.upgradeQueueManager.enqueue(task);
+  }
+
+  drainUpgradeQueue() {
+    this.upgradeQueueManager.drain();
+  }
+
+  retryVisibleUpgrades() {
+    for (const trigger of Array.from(this.upgradeTriggers)) {
+      try {
+        trigger();
+      } catch {}
+    }
+    this.upgradeQueueManager.drain();
   }
 
   render(pin, isSaved, callbacks = {}, options = {}) {
@@ -57,16 +107,56 @@ export class PinCardComponent {
       baseSources.push(pin.fullUrl);
     }
     const uniqueSources = [...new Set(baseSources)];
+    const hasDistinctSample = Boolean(
+      sampleCandidate &&
+      uniqueSources[0] &&
+      sampleCandidate !== uniqueSources[0]
+    );
+
+    const canAutoUpgrade = () => {
+      if (!hasDistinctSample || isUpgraded) return false;
+      return canAutoUpgradeImage(sampleCandidate, uniqueSources[0], pin);
+    };
 
     let sourceIndex = 0;
+    let isBaseLoaded = false;
     let baseSettledNotified = false;
+    let isIntersecting = false;
+    let isQueued = false;
+    let isUpgrading = false;
+    let isUpgraded = false;
+    let upgradeRetries = 0;
+    let retryTimer = null;
     let retryBtn = null;
+    let hiResEl = null;
+    let observer = null;
+    let tryUpgrade = null;
+
+    const clearPendingRetryTimer = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        this.retryTimers.delete(retryTimer);
+        retryTimer = null;
+      }
+    };
 
     const notifyBaseSettled = () => {
       if (baseSettledNotified) return;
       baseSettledNotified = true;
       if (typeof options.onBaseSettled === "function") {
         options.onBaseSettled();
+      }
+    };
+
+    const cleanupObserver = () => {
+      clearPendingRetryTimer();
+      if (tryUpgrade) {
+        this.upgradeTriggers.delete(tryUpgrade);
+      }
+      if (observer) {
+        observer.disconnect();
+        this.observers.delete(observer);
+        observer = null;
       }
     };
 
@@ -86,7 +176,20 @@ export class PinCardComponent {
       retryBtn.title = "Reload image";
       retryBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        clearPendingRetryTimer();
         sourceIndex = 0;
+        isBaseLoaded = false;
+        isQueued = false;
+        isUpgrading = false;
+        isUpgraded = false;
+        upgradeRetries = 0;
+        if (hasDistinctSample && tryUpgrade) {
+          this.upgradeTriggers.add(tryUpgrade);
+        }
+        if (hiResEl && hiResEl.parentNode) {
+          hiResEl.remove();
+          hiResEl = null;
+        }
         img.classList.remove("error", "loaded", "is-cached");
         if (mediaWrapper) {
           mediaWrapper.classList.remove("is-loaded");
@@ -97,13 +200,130 @@ export class PinCardComponent {
       mediaWrapper.appendChild(retryBtn);
     };
 
+    const startSampleUpgrade = () => {
+      if (!isBaseLoaded || !isIntersecting || isQueued || isUpgrading || isUpgraded || !canAutoUpgrade()) {
+        return;
+      }
+      clearPendingRetryTimer();
+      isQueued = true;
+      this.enqueueUpgrade({
+        shouldRun: () => Boolean(card && card.isConnected && img.isConnected && isIntersecting && !isUpgraded && canAutoUpgrade()),
+        onSkip: () => {
+          isQueued = false;
+        },
+        run: (done) => {
+          isQueued = false;
+          if (!card.isConnected || !img.isConnected || !isIntersecting || isUpgraded || !canAutoUpgrade()) {
+            done();
+            return;
+          }
+          const upgradeCandidates = [sampleCandidate];
+          if (
+            pin.fullUrl &&
+            pin.fullUrl !== sampleCandidate &&
+            pin.fullUrl !== uniqueSources[0] &&
+            canAutoUpgradeImage(pin.fullUrl, uniqueSources[0], pin)
+          ) {
+            upgradeCandidates.push(pin.fullUrl);
+          }
+
+          isUpgrading = true;
+          let candidateIdx = 0;
+          const hiRes = document.createElement("img");
+          hiRes.className = "pin-image-hires";
+          hiRes.alt = "";
+          hiRes.setAttribute("aria-hidden", "true");
+          hiRes.referrerPolicy = "no-referrer";
+          hiRes.decoding = "async";
+
+          const revealHiRes = () => {
+            isUpgrading = false;
+            if (!card.isConnected || !mediaWrapper || !mediaWrapper.isConnected) {
+              done();
+              return;
+            }
+            isUpgraded = true;
+            cleanupObserver();
+            if (hiResEl && hiResEl.parentNode) {
+              hiResEl.remove();
+            }
+            hiResEl = hiRes;
+            mediaWrapper.appendChild(hiRes);
+            if (typeof requestAnimationFrame === "function") {
+              requestAnimationFrame(() => {
+                hiRes.classList.add("loaded");
+              });
+            } else {
+              hiRes.classList.add("loaded");
+            }
+            done();
+          };
+
+          hiRes.onload = () => {
+            if (typeof hiRes.decode === "function") {
+              hiRes.decode().then(revealHiRes, revealHiRes);
+            } else {
+              revealHiRes();
+            }
+          };
+          hiRes.onerror = () => {
+            candidateIdx += 1;
+            if (candidateIdx < upgradeCandidates.length && card.isConnected && !isUpgraded) {
+              hiRes.src = upgradeCandidates[candidateIdx];
+              return;
+            }
+            isUpgrading = false;
+            done();
+            if (upgradeRetries < 1 && card.isConnected && isIntersecting && !isUpgraded && canAutoUpgrade()) {
+              upgradeRetries += 1;
+              retryTimer = setTimeout(() => {
+                this.retryTimers.delete(retryTimer);
+                retryTimer = null;
+                if (card.isConnected && isIntersecting && !isUpgraded && canAutoUpgrade()) {
+                  startSampleUpgrade();
+                }
+              }, 1500);
+              if (retryTimer && typeof retryTimer.unref === "function") {
+                retryTimer.unref();
+              }
+              this.retryTimers.add(retryTimer);
+            }
+          };
+          hiRes.src = upgradeCandidates[0];
+        }
+      });
+    };
+
+    if (hasDistinctSample) {
+      tryUpgrade = () => {
+        if (!card.isConnected || !img.isConnected) {
+          cleanupObserver();
+          return;
+        }
+        if (isBaseLoaded && isIntersecting && sourceIndex === 0 && canAutoUpgrade()) {
+          startSampleUpgrade();
+        }
+      };
+      this.upgradeTriggers.add(tryUpgrade);
+    }
+
     const onImageLoaded = () => {
+      isBaseLoaded = true;
       notifyBaseSettled();
       removeRetryBtn();
       img.classList.remove("error");
       img.classList.add("loaded");
       if (mediaWrapper) {
         mediaWrapper.classList.add("is-loaded");
+      }
+
+      if (isUpgraded || !hasDistinctSample) {
+        cleanupObserver();
+        return;
+      }
+
+      if (sourceIndex === 0 && isIntersecting && canAutoUpgrade()) {
+        startSampleUpgrade();
       }
     };
 
@@ -115,6 +335,7 @@ export class PinCardComponent {
         img.src = uniqueSources[sourceIndex];
       } else {
         notifyBaseSettled();
+        cleanupObserver();
         img.classList.add("loaded", "error");
         if (mediaWrapper) {
           mediaWrapper.classList.add("is-loaded");
@@ -128,6 +349,31 @@ export class PinCardComponent {
     if (img.complete && img.naturalWidth > 0) {
       img.classList.add("is-cached");
       onImageLoaded();
+    }
+
+    if ((!isBaseLoaded || hasDistinctSample) && "IntersectionObserver" in window && card) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!card.isConnected) {
+            cleanupObserver();
+            return;
+          }
+          for (const entry of entries) {
+            isIntersecting = Boolean(entry.isIntersecting);
+            if (isIntersecting) {
+              if (!isBaseLoaded && img.loading === "lazy") {
+                img.loading = "eager";
+              }
+              if (isBaseLoaded && sourceIndex === 0 && canAutoUpgrade()) {
+                startSampleUpgrade();
+              }
+            }
+          }
+        },
+        { rootMargin: config.cardRootMargin }
+      );
+      this.observers.add(observer);
+      observer.observe(card);
     }
 
     titleEl.textContent = pin.title;
