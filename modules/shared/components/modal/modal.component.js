@@ -1,6 +1,7 @@
-import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.1";
-import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.1";
-import { API_CONFIG } from "../../../../app/app.config.js?v=6.1";
+import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.2";
+import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.2";
+import { API_CONFIG } from "../../../../app/app.config.js?v=6.2";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.2";
 
 export class ModalComponent {
   constructor(onTagClick, onToggleSave, fetchRelatedPins) {
@@ -54,6 +55,7 @@ export class ModalComponent {
     this.sentinel = document.getElementById("modal-related-sentinel");
     this.relatedCardTemplate = document.getElementById("modal-related-card-template");
     this.imgSpinner = document.getElementById("modal-img-spinner");
+    this.modalRenderSeq = 0;
     window._modal = this;
 
     this.bindEvents();
@@ -296,6 +298,10 @@ export class ModalComponent {
       this.imgSpinner.classList.remove("d-none");
     }
 
+    const config = NetworkService.getAdaptiveConfig();
+    this.modalRenderSeq = (this.modalRenderSeq || 0) + 1;
+    const renderSeq = this.modalRenderSeq;
+
     if (this.spinnerSafetyTimer) {
       clearTimeout(this.spinnerSafetyTimer);
     }
@@ -303,21 +309,23 @@ export class ModalComponent {
       if (this.imgSpinner) {
         this.imgSpinner.classList.add("d-none");
       }
-    }, 6000);
+    }, Math.max(6000, config.timeoutMs));
 
-    const sources = [
-      pin.previewUrl,
-      pin.sampleUrl,
-      pin.fullUrl,
-      pin.thumbnailUrl
-    ].filter(Boolean);
-    const uniqueSources = [...new Set(sources)];
+    const sampleCandidate = pin.sampleUrl || pin.previewUrl || "";
+    const thumbCandidate = pin.thumbnailUrl
+      || deriveSafebooruThumbnailUrl(sampleCandidate || pin.fullUrl)
+      || "";
+
+    const primarySources = config.isDataSaver
+      ? [thumbCandidate, sampleCandidate, pin.previewUrl, pin.fullUrl].filter(Boolean)
+      : [pin.previewUrl, pin.sampleUrl, thumbCandidate, pin.fullUrl].filter(Boolean);
+    const uniqueSources = [...new Set(primarySources)];
     let sourceIdx = 0;
 
     this.img.referrerPolicy = "no-referrer";
     this.img.alt = pin.title;
 
-    this.img.onload = () => {
+    const hideSpinner = () => {
       if (this.spinnerSafetyTimer) {
         clearTimeout(this.spinnerSafetyTimer);
       }
@@ -326,40 +334,92 @@ export class ModalComponent {
       }
     };
 
-    this.img.onerror = () => {
-      sourceIdx += 1;
-      if (sourceIdx < uniqueSources.length) {
-        this.img.src = uniqueSources[sourceIdx];
-      } else {
-        if (this.spinnerSafetyTimer) {
-          clearTimeout(this.spinnerSafetyTimer);
-        }
-        if (this.imgSpinner) {
-          this.imgSpinner.classList.add("d-none");
-        }
-      }
-    };
-
-    this.img.src = uniqueSources[0] || "";
-
-    if (this.img.complete && this.img.naturalWidth > 0) {
-      if (this.spinnerSafetyTimer) {
-        clearTimeout(this.spinnerSafetyTimer);
-      }
-      if (this.imgSpinner) {
-        this.imgSpinner.classList.add("d-none");
-      }
-    }
-
-    if (pin.fullUrl && pin.fullUrl !== uniqueSources[0]) {
+    const preloadFullIfAllowed = (loadedUrl) => {
+      if (!pin.fullUrl || pin.fullUrl === loadedUrl) return;
+      const liveConfig = NetworkService.getAdaptiveConfig();
+      if (!liveConfig.preloadFullInModal || NetworkService.isSlowNetwork()) return;
       const nativeImg = new Image();
       nativeImg.referrerPolicy = "no-referrer";
       nativeImg.onload = () => {
-        if (this.activePin && this.activePin.id === pin.id) {
+        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
           this.img.src = pin.fullUrl;
         }
       };
       nativeImg.src = pin.fullUrl;
+    };
+
+    const startSampleFromThumb = () => {
+      const sampleImg = new Image();
+      sampleImg.referrerPolicy = "no-referrer";
+      sampleImg.onload = () => {
+        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
+          this.img.src = sampleCandidate;
+          hideSpinner();
+          preloadFullIfAllowed(sampleCandidate);
+        }
+      };
+      sampleImg.onerror = () => {
+        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
+          if (pin.fullUrl && pin.fullUrl !== sampleCandidate && !NetworkService.isSlowNetwork()) {
+            const fallbackImg = new Image();
+            fallbackImg.referrerPolicy = "no-referrer";
+            fallbackImg.onload = () => {
+              if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
+                this.img.src = pin.fullUrl;
+                hideSpinner();
+              }
+            };
+            fallbackImg.onerror = () => hideSpinner();
+            fallbackImg.src = pin.fullUrl;
+            return;
+          }
+          hideSpinner();
+        }
+      };
+      sampleImg.src = sampleCandidate;
+    };
+
+    if (thumbCandidate && sampleCandidate && thumbCandidate !== sampleCandidate) {
+      this.img.onload = () => {
+        if (this.modalRenderSeq !== renderSeq) return;
+        hideSpinner();
+      };
+      this.img.onerror = () => {
+        if (this.modalRenderSeq !== renderSeq) return;
+        if (this.img.src !== sampleCandidate) {
+          this.img.src = sampleCandidate;
+        } else {
+          hideSpinner();
+        }
+      };
+      this.img.src = thumbCandidate;
+      if (this.img.complete && this.img.naturalWidth > 0) {
+        hideSpinner();
+      }
+      startSampleFromThumb();
+    } else {
+      this.img.onload = () => {
+        if (this.modalRenderSeq !== renderSeq) return;
+        hideSpinner();
+        preloadFullIfAllowed(this.img.src);
+      };
+
+      this.img.onerror = () => {
+        if (this.modalRenderSeq !== renderSeq) return;
+        sourceIdx += 1;
+        if (sourceIdx < uniqueSources.length) {
+          this.img.src = uniqueSources[sourceIdx];
+        } else {
+          hideSpinner();
+        }
+      };
+
+      this.img.src = uniqueSources[0] || "";
+
+      if (this.img.complete && this.img.naturalWidth > 0) {
+        hideSpinner();
+        preloadFullIfAllowed(this.img.src);
+      }
     }
 
     this.title.textContent = pin.title;
@@ -463,10 +523,43 @@ export class ModalComponent {
     if (!this.isOpen || !this.relatedGrid || this.renderedRelatedPins.length === 0) return;
     const needed = this.getRelatedColumnCount();
     if (needed === this.relatedCols.length) return;
-    const pinsToReRender = [...this.renderedRelatedPins];
-    this.renderedRelatedPins = [];
+
+    const existingCards = new Map();
+    for (const col of this.relatedCols) {
+      const children = Array.from(col.children || []);
+      for (const child of children) {
+        if (child && child.dataset && child.dataset.id) {
+          existingCards.set(child.dataset.id, child);
+        }
+      }
+    }
+
     this.setupRelatedColumns();
-    this.renderRelatedPinsBatch(pinsToReRender);
+    const frags = this.relatedCols.map(() => document.createDocumentFragment());
+    const missingPins = [];
+
+    for (const relPin of this.renderedRelatedPins) {
+      const cardEl = relPin && relPin.id ? existingCards.get(relPin.id) : null;
+      if (!cardEl) {
+        missingPins.push(relPin);
+        continue;
+      }
+      const rawRatio = relPin.height && relPin.width ? relPin.height / relPin.width : 1.333;
+      const ratio = Math.min(Math.max(rawRatio, 0.55), 1.85);
+      const minIdx = this.colHeights.indexOf(Math.min(...this.colHeights));
+      frags[minIdx].appendChild(cardEl);
+      this.colHeights[minIdx] += ratio;
+    }
+
+    this.relatedCols.forEach((col, idx) => {
+      col.appendChild(frags[idx]);
+    });
+
+    if (missingPins.length > 0) {
+      const existingIds = new Set(existingCards.keys());
+      this.renderedRelatedPins = this.renderedRelatedPins.filter((p) => p && existingIds.has(p.id));
+      this.renderRelatedPinsBatch(missingPins);
+    }
   }
 
   setupRelatedThresholdObserver() {
@@ -794,6 +887,7 @@ export class ModalComponent {
     this.backdrop.classList.remove("open");
     document.body.classList.remove("modal-open");
     this.activePin = null;
+    this.modalRenderSeq += 1;
     this.pinStack = [];
     if (this.relatedAbortController) {
       this.relatedAbortController.abort();
@@ -833,6 +927,7 @@ export class ModalComponent {
     }
     document.body.classList.remove("modal-open");
     this.activePin = null;
+    this.modalRenderSeq += 1;
     this.pinStack = [];
     if (this.relatedAbortController) {
       this.relatedAbortController.abort();
