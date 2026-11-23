@@ -1,4 +1,4 @@
-import { APP_ROUTES } from "./app.config.js?v=6.1";
+import { APP_ROUTES } from "./app.config.js?v=6.2";
 
 export class AppRouter {
   constructor(routes = {}) {
