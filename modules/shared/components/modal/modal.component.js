@@ -2,6 +2,7 @@ import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.2";
 import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.2";
 import { API_CONFIG } from "../../../../app/app.config.js?v=6.2";
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.2";
+import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.2";
 
 export class ModalComponent {
   constructor(onTagClick, onToggleSave, fetchRelatedPins) {
@@ -26,6 +27,9 @@ export class ModalComponent {
     this.relatedCols = [];
     this.colHeights = [];
     this.sentinelObserver = null;
+    this.relatedObservers = new Set();
+    this.relatedUpgradeTriggers = new Set();
+    this.relatedUpgradeQueue = new ImageUpgradeQueue();
     this.relatedScrollTimer = null;
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
@@ -60,9 +64,32 @@ export class ModalComponent {
 
     this.bindEvents();
     this.initSentinelObserver();
-    this.unsubscribeNetwork = NetworkService.subscribe(() => {
+    this.unsubscribeNetwork = NetworkService.subscribe((cfg) => {
       this.initSentinelObserver();
+      if (cfg && (cfg.isDataSaver || cfg.maxConcurrentUpgrades <= 0)) {
+        this.relatedUpgradeQueue.flush();
+      } else {
+        this.retryVisibleRelatedUpgrades();
+      }
     });
+  }
+
+  retryVisibleRelatedUpgrades() {
+    for (const trigger of Array.from(this.relatedUpgradeTriggers)) {
+      try {
+        trigger();
+      } catch {}
+    }
+    this.relatedUpgradeQueue.drain();
+  }
+
+  disconnectRelatedObservers() {
+    for (const obs of this.relatedObservers) {
+      obs.disconnect();
+    }
+    this.relatedObservers.clear();
+    this.relatedUpgradeTriggers.clear();
+    this.relatedUpgradeQueue.reset();
   }
 
   clearRelatedScrollTimer() {
@@ -74,6 +101,7 @@ export class ModalComponent {
 
   destroy() {
     this.clearRelatedScrollTimer();
+    this.disconnectRelatedObservers();
     if (this.sentinelObserver) {
       this.sentinelObserver.disconnect();
       this.sentinelObserver = null;
@@ -535,6 +563,7 @@ export class ModalComponent {
     this.hasMoreRelated = true;
     this.renderedRelatedPins = [];
     this.pendingRelatedPrefetch = false;
+    this.disconnectRelatedObservers();
     this.loadRelatedPins(pin, true, false, restoreScrollTop);
     if (typeof restoreScrollTop !== "number" || restoreScrollTop <= 0) {
       this.resetModalScroll();
@@ -614,6 +643,7 @@ export class ModalComponent {
 
   renderRelatedPinsBatch(pins) {
     const frags = this.relatedCols.map(() => document.createDocumentFragment());
+    const config = NetworkService.getAdaptiveConfig();
 
     pins.forEach((relPin) => {
       let card;
@@ -645,14 +675,165 @@ export class ModalComponent {
       img.height = relPin.height || Math.round((relPin.width || 400) * ratio);
       img.alt = relPin.title;
 
-      const onImageLoaded = () => {
-        img.classList.add("loaded");
+      const sampleSrc = relPin.sampleUrl || relPin.previewUrl || "";
+      const thumbSrc = relPin.thumbnailUrl
+        || deriveSafebooruThumbnailUrl(sampleSrc || relPin.fullUrl)
+        || sampleSrc;
+      const shouldDirectLoad = canDirectLoadGridImage(sampleSrc, relPin);
+      const initialSrc = shouldDirectLoad ? (sampleSrc || thumbSrc) : (thumbSrc || sampleSrc);
+      const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
+
+      let isBaseLoaded = false;
+      let isIntersecting = false;
+      let isQueued = false;
+      let isUpgrading = false;
+      let isUpgraded = false;
+      let fallbackAttempted = false;
+      let observer = null;
+      let tryUpgrade = null;
+
+      const cleanupObserver = () => {
+        if (tryUpgrade) {
+          this.relatedUpgradeTriggers.delete(tryUpgrade);
+        }
+        if (observer) {
+          observer.disconnect();
+          this.relatedObservers.delete(observer);
+          observer = null;
+        }
       };
-      img.addEventListener("load", onImageLoaded, { once: true });
-      img.src = relPin.previewUrl;
+
+      const canAutoUpgrade = () => {
+        if (!hasDistinctSample || isUpgraded) return false;
+        return canAutoUpgradeImage(sampleSrc, initialSrc, relPin);
+      };
+
+      const startSampleUpgrade = () => {
+        if (!isBaseLoaded || !isIntersecting || isQueued || isUpgrading || isUpgraded || !canAutoUpgrade()) {
+          return;
+        }
+        isQueued = true;
+        this.relatedUpgradeQueue.enqueue({
+          shouldRun: () => Boolean(this.isOpen && card.isConnected && img.isConnected && isIntersecting && !isUpgraded && canAutoUpgrade()),
+          onSkip: () => {
+            isQueued = false;
+          },
+          run: (done) => {
+            isQueued = false;
+            if (!this.isOpen || !card.isConnected || !img.isConnected || !isIntersecting || isUpgraded || !canAutoUpgrade()) {
+              done();
+              return;
+            }
+            const candidates = [sampleSrc];
+            if (
+              relPin.fullUrl &&
+              relPin.fullUrl !== sampleSrc &&
+              relPin.fullUrl !== initialSrc &&
+              canAutoUpgradeImage(relPin.fullUrl, initialSrc, relPin)
+            ) {
+              candidates.push(relPin.fullUrl);
+            }
+            let candIdx = 0;
+            isUpgrading = true;
+            const hiRes = new Image();
+            hiRes.referrerPolicy = "no-referrer";
+            hiRes.onload = () => {
+              isUpgrading = false;
+              if (this.isOpen && img.isConnected) {
+                isUpgraded = true;
+                cleanupObserver();
+                img.src = candidates[candIdx];
+              }
+              done();
+            };
+            hiRes.onerror = () => {
+              candIdx += 1;
+              if (candIdx < candidates.length && this.isOpen && img.isConnected && !isUpgraded) {
+                hiRes.src = candidates[candIdx];
+                return;
+              }
+              isUpgrading = false;
+              done();
+            };
+            hiRes.src = candidates[0];
+          }
+        });
+      };
+
+      if (hasDistinctSample) {
+        tryUpgrade = () => {
+          if (!this.isOpen || !card.isConnected || !img.isConnected) {
+            cleanupObserver();
+            return;
+          }
+          if (isBaseLoaded && isIntersecting && canAutoUpgrade()) {
+            startSampleUpgrade();
+          }
+        };
+        this.relatedUpgradeTriggers.add(tryUpgrade);
+      }
+
+      const onImageLoaded = () => {
+        isBaseLoaded = true;
+        img.classList.add("loaded");
+        if (!hasDistinctSample || isUpgraded) {
+          cleanupObserver();
+          return;
+        }
+        if (isIntersecting && canAutoUpgrade()) {
+          startSampleUpgrade();
+        }
+      };
+
+      img.addEventListener("load", onImageLoaded);
+
+      img.onerror = () => {
+        if (!fallbackAttempted) {
+          fallbackAttempted = true;
+          const fallbackSrc = shouldDirectLoad
+            ? ((relPin.fullUrl && relPin.fullUrl !== initialSrc && config.allowOriginalGridUpgrade) ? relPin.fullUrl : thumbSrc)
+            : sampleSrc;
+          if (fallbackSrc && img.src !== fallbackSrc) {
+            isUpgraded = true;
+            cleanupObserver();
+            img.src = fallbackSrc;
+            return;
+          }
+        }
+        cleanupObserver();
+      };
+      img.src = initialSrc;
 
       if (img.complete && img.naturalWidth > 0) {
         onImageLoaded();
+      }
+
+      if (hasDistinctSample && "IntersectionObserver" in window && card) {
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (!card.isConnected || !this.isOpen) {
+              cleanupObserver();
+              return;
+            }
+            for (const entry of entries) {
+              isIntersecting = Boolean(entry.isIntersecting);
+              if (isIntersecting) {
+                if (!isBaseLoaded && img.loading === "lazy") {
+                  img.loading = "eager";
+                }
+                if (isBaseLoaded && canAutoUpgrade()) {
+                  startSampleUpgrade();
+                }
+              }
+            }
+          },
+          {
+            root: this.backdrop,
+            rootMargin: config.cardRootMargin
+          }
+        );
+        this.relatedObservers.add(observer);
+        observer.observe(card);
       }
 
       card.addEventListener("click", () => {
@@ -677,6 +858,7 @@ export class ModalComponent {
         this.relatedAbortController.abort();
       }
       this.relatedAbortController = new AbortController();
+      this.disconnectRelatedObservers();
       this.setupRelatedColumns();
       this.renderedRelatedIds.clear();
       this.renderedRelatedHashes.clear();
@@ -896,6 +1078,7 @@ export class ModalComponent {
     this.relatedSeq = 0;
     this.seenPinIds.clear();
     this.clearRelatedScrollTimer();
+    this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
@@ -933,6 +1116,7 @@ export class ModalComponent {
     this.relatedSeq = 0;
     this.seenPinIds.clear();
     this.clearRelatedScrollTimer();
+    this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
