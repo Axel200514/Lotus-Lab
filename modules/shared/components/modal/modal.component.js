@@ -26,7 +26,7 @@ export class ModalComponent {
     this.relatedCols = [];
     this.colHeights = [];
     this.sentinelObserver = null;
-    this.relatedThresholdObserver = null;
+    this.relatedScrollTimer = null;
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
 
@@ -60,6 +60,28 @@ export class ModalComponent {
 
     this.bindEvents();
     this.initSentinelObserver();
+    this.unsubscribeNetwork = NetworkService.subscribe(() => {
+      this.initSentinelObserver();
+    });
+  }
+
+  clearRelatedScrollTimer() {
+    if (this.relatedScrollTimer) {
+      clearTimeout(this.relatedScrollTimer);
+      this.relatedScrollTimer = null;
+    }
+  }
+
+  destroy() {
+    this.clearRelatedScrollTimer();
+    if (this.sentinelObserver) {
+      this.sentinelObserver.disconnect();
+      this.sentinelObserver = null;
+    }
+    if (typeof this.unsubscribeNetwork === "function") {
+      this.unsubscribeNetwork();
+      this.unsubscribeNetwork = null;
+    }
   }
 
   bindEvents() {
@@ -99,10 +121,30 @@ export class ModalComponent {
     }
 
     const onScroll = () => {
-      if (!this.isOpen) return;
+      if (!this.isOpen || !this.backdrop) return;
       if (this.scrollCue) {
         this.scrollCue.classList.toggle("hide", this.backdrop.scrollTop > 100);
       }
+      if (this.relatedScrollTimer || !this.hasMoreRelated) return;
+      this.relatedScrollTimer = setTimeout(() => {
+        this.relatedScrollTimer = null;
+        if (!this.isOpen || !this.hasMoreRelated || !this.backdrop) return;
+        const scrollH = this.backdrop.scrollHeight;
+        const clientH = this.backdrop.clientHeight;
+        if (typeof scrollH !== "number" || typeof clientH !== "number" || scrollH <= clientH) return;
+        const remaining = scrollH - (this.backdrop.scrollTop + clientH);
+        const threshold = NetworkService.getAdaptiveConfig().modalScrollRemainingThreshold || 300;
+        if (remaining < threshold) {
+          if (this.isLoadingRelated) {
+            this.pendingRelatedPrefetch = true;
+            if (this.relatedLoader) {
+              this.relatedLoader.classList.remove("d-none");
+            }
+          } else {
+            this.loadNextRelatedBatch(false);
+          }
+        }
+      }, 120);
     };
 
     if (this.backdrop) {
@@ -164,6 +206,11 @@ export class ModalComponent {
 
   initSentinelObserver() {
     if (!("IntersectionObserver" in window) || !this.sentinel) return;
+    if (this.sentinelObserver) {
+      this.sentinelObserver.disconnect();
+      this.sentinelObserver = null;
+    }
+    const rootMargin = NetworkService.getAdaptiveConfig().modalObserverRootMargin || "220px 0px";
     this.sentinelObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
@@ -180,7 +227,7 @@ export class ModalComponent {
       },
       {
         root: this.backdrop,
-        rootMargin: "300px 0px"
+        rootMargin
       }
     );
     this.sentinelObserver.observe(this.sentinel);
@@ -488,10 +535,6 @@ export class ModalComponent {
     this.hasMoreRelated = true;
     this.renderedRelatedPins = [];
     this.pendingRelatedPrefetch = false;
-    if (this.relatedThresholdObserver) {
-      this.relatedThresholdObserver.disconnect();
-      this.relatedThresholdObserver = null;
-    }
     this.loadRelatedPins(pin, true, false, restoreScrollTop);
     if (typeof restoreScrollTop !== "number" || restoreScrollTop <= 0) {
       this.resetModalScroll();
@@ -562,49 +605,6 @@ export class ModalComponent {
     }
   }
 
-  setupRelatedThresholdObserver() {
-    if (this.relatedThresholdObserver) {
-      this.relatedThresholdObserver.disconnect();
-      this.relatedThresholdObserver = null;
-    }
-
-    if (!this.hasMoreRelated || this.renderedRelatedPins.length === 0) return;
-    if (!("IntersectionObserver" in window)) return;
-
-    const len = this.renderedRelatedPins.length;
-    const targetIndex = len >= 5 ? len - 3 : Math.max(0, len - 1);
-
-    if (targetIndex < 0) return;
-    const targetPin = this.renderedRelatedPins[targetIndex];
-    if (!targetPin || !targetPin.id) return;
-
-    const targetCard = this.relatedGrid ? this.relatedGrid.querySelector(`.modal-related-card[data-id="${targetPin.id}"]`) : null;
-    if (!targetCard) return;
-
-    this.relatedThresholdObserver = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry && entry.isIntersecting) {
-          if (this.relatedThresholdObserver) {
-            this.relatedThresholdObserver.disconnect();
-            this.relatedThresholdObserver = null;
-          }
-          if (this.isLoadingRelated) {
-            this.pendingRelatedPrefetch = true;
-            return;
-          }
-          this.loadNextRelatedBatch(true);
-        }
-      },
-      {
-        root: this.backdrop,
-        rootMargin: "300px 0px"
-      }
-    );
-
-    this.relatedThresholdObserver.observe(targetCard);
-  }
-
   async loadNextRelatedBatch(isSilent = false) {
     if (!this.activePin || this.isLoadingRelated || !this.hasMoreRelated) return;
     this.isLoadingRelated = true;
@@ -668,7 +668,6 @@ export class ModalComponent {
       col.appendChild(frags[idx]);
     });
     this.renderedRelatedPins.push(...pins);
-    this.setupRelatedThresholdObserver();
   }
 
   async loadRelatedPins(pin, isInitial = true, isSilent = false, restoreScrollTop = null) {
@@ -737,7 +736,8 @@ export class ModalComponent {
         .map((entry) => (entry.pin || entry)?.id)
         .filter(Boolean);
       const excludeForFetch = new Set([...this.renderedRelatedIds, ...stackIds]);
-      const related = await this.fetchRelatedPins(pin, this.relatedPage, 8, excludeForFetch, signal);
+      const relatedLimit = NetworkService.getAdaptiveConfig().maxRelatedLimit;
+      const related = await this.fetchRelatedPins(pin, this.relatedPage, relatedLimit, excludeForFetch, signal);
       if (currentSeq !== this.relatedSeq || !this.isOpen || (this.activePin && this.activePin.id !== pin.id)) {
         const staleEntry = this.relatedCache.get(pin.id);
         if (staleEntry && staleEntry.pins.length === 0) {
@@ -895,10 +895,7 @@ export class ModalComponent {
     }
     this.relatedSeq = 0;
     this.seenPinIds.clear();
-    if (this.relatedThresholdObserver) {
-      this.relatedThresholdObserver.disconnect();
-      this.relatedThresholdObserver = null;
-    }
+    this.clearRelatedScrollTimer();
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
@@ -935,10 +932,7 @@ export class ModalComponent {
     }
     this.relatedSeq = 0;
     this.seenPinIds.clear();
-    if (this.relatedThresholdObserver) {
-      this.relatedThresholdObserver.disconnect();
-      this.relatedThresholdObserver = null;
-    }
+    this.clearRelatedScrollTimer();
     this.pendingRelatedPrefetch = false;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
