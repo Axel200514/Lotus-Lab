@@ -1,17 +1,18 @@
-import { AppRouter } from "./app.routes.js?v=6.1";
-import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.1";
-import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.1";
-import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.1";
-import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.1";
-import { PinService } from "../modules/pins/services/pin.service.js?v=6.1";
-import { SavedService } from "../modules/saved/services/saved.service.js?v=6.1";
-import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.1";
-import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.1";
-import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.1";
-import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.1";
-import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.1";
-import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.1";
-import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.1";
+import { AppRouter } from "./app.routes.js?v=6.2";
+import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.2";
+import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.2";
+import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.2";
+import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.2";
+import { PinService } from "../modules/pins/services/pin.service.js?v=6.2";
+import { SavedService } from "../modules/saved/services/saved.service.js?v=6.2";
+import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.2";
+import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.2";
+import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.2";
+import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.2";
+import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.2";
+import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.2";
+import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.2";
+import { NetworkService } from "../modules/core/services/network.service.js?v=6.2";
 
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";
@@ -66,7 +67,9 @@ class LotusApp {
     this.hasMore = true;
     this.fetchSeq = 0;
     this.hasRenderedExplore = false;
-    this.pendingPrefetch = false;
+    this.waitingForVisualGate = false;
+    this.lastFetchCompletedAt = 0;
+    this.visualGateCooldownTimer = null;
 
     this.gridContainer = document.getElementById("pins-grid");
     this.savedGridContainer = document.getElementById("saved-grid");
@@ -82,6 +85,7 @@ class LotusApp {
     this.exploreTopicTitle = document.getElementById("explore-topic-title");
     this.ptrIndicator = document.getElementById("pull-to-refresh");
     this.ptrIcon = this.ptrIndicator ? this.ptrIndicator.querySelector(".ptr-icon") : null;
+    NetworkService.init();
 
     this.feedScrollPosition = 0;
     this.feedPage = 1;
@@ -131,7 +135,7 @@ class LotusApp {
           const isSaved = this.savedService.isSaved(pin.id);
           this.modal.open(pin, isSaved);
         },
-        onThresholdReach: () => this.handleThresholdPrefetch()
+        onBatchVisualReady: () => this.handleBatchVisualReady()
       }
     );
 
@@ -143,11 +147,6 @@ class LotusApp {
         onPinClick: (pin) => {
           const isSaved = this.savedService.isSaved(pin.id);
           this.modal.open(pin, isSaved);
-        },
-        onThresholdReach: () => {
-          if (this.savedList) {
-            this.savedList.loadMoreSavedPins();
-          }
         }
       }
     );
@@ -268,6 +267,26 @@ class LotusApp {
     }
 
     this.observer = null;
+    this.scrollListenerBound = false;
+    NetworkService.subscribe((cfg) => {
+      this.setupSentinelObserverOnly();
+      const cardComponents = [
+        this.pinList && this.pinList.cardComponent,
+        this.savedPinList && this.savedPinList.cardComponent
+      ].filter(Boolean);
+      const shouldFlush = Boolean(cfg && (cfg.isDataSaver || cfg.maxConcurrentUpgrades <= 0));
+      for (const comp of cardComponents) {
+        if (shouldFlush && typeof comp.flushUpgradeQueue === "function") {
+          comp.flushUpgradeQueue();
+        } else if (!shouldFlush) {
+          if (typeof comp.retryVisibleUpgrades === "function") {
+            comp.retryVisibleUpgrades();
+          } else if (typeof comp.drainUpgradeQueue === "function") {
+            comp.drainUpgradeQueue();
+          }
+        }
+      }
+    });
     this.initRouter();
     this.initIntersectionObserver();
     this.initPullToRefresh();
@@ -291,7 +310,12 @@ class LotusApp {
       this.activeFetchController = null;
     }
     this.isLoading = false;
-    this.pendingPrefetch = false;
+    this.waitingForVisualGate = false;
+    this.lastFetchCompletedAt = 0;
+    if (this.visualGateCooldownTimer) {
+      clearTimeout(this.visualGateCooldownTimer);
+      this.visualGateCooldownTimer = null;
+    }
   }
 
   initRouter() {
@@ -357,33 +381,110 @@ class LotusApp {
     } catch {}
   }
 
-  handleThresholdPrefetch() {
+  getRemainingBatchCooldownMs() {
+    if (!this.lastFetchCompletedAt) return 0;
+    const cooldownMs = NetworkService.getAdaptiveConfig().batchCooldownMs || 300;
+    return Math.max(0, cooldownMs - (Date.now() - this.lastFetchCompletedAt));
+  }
+
+  canTriggerNextBatch(isReset = false) {
+    if (isReset) return true;
+    if (this.isLoading || !this.hasMore) return false;
+    if (this.modal && this.modal.isOpen) return false;
+    if (this.getRemainingBatchCooldownMs() > 0) return false;
+    if (this.pinList && typeof this.pinList.isBatchVisualReady === "function" && !this.pinList.isBatchVisualReady()) {
+      return false;
+    }
+    return true;
+  }
+
+  scheduleVisualGateRecheck(delayMs) {
+    if (this.visualGateCooldownTimer) {
+      clearTimeout(this.visualGateCooldownTimer);
+    }
+    this.visualGateCooldownTimer = setTimeout(() => {
+      this.visualGateCooldownTimer = null;
+      this.handleBatchVisualReady();
+    }, Math.max(50, delayMs));
+  }
+
+  requestMorePinsIfAllowed(isSilent = false) {
     const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
     if (!isInfiniteScrollable || !this.hasMore) return;
     if (this.modal && this.modal.isOpen) return;
     if (this.isLoading) {
-      this.pendingPrefetch = true;
+      if (!isSilent) {
+        this.loader.show();
+      }
       return;
     }
-    this.fetchMorePins(false, true);
+    if (this.pinList && typeof this.pinList.isBatchVisualReady === "function" && !this.pinList.isBatchVisualReady()) {
+      this.waitingForVisualGate = true;
+      if (!isSilent) {
+        this.loader.show();
+      }
+      return;
+    }
+    const remainingCooldown = this.getRemainingBatchCooldownMs();
+    if (remainingCooldown > 0) {
+      this.waitingForVisualGate = true;
+      if (!isSilent) {
+        this.loader.show();
+      }
+      this.scheduleVisualGateRecheck(remainingCooldown);
+      return;
+    }
+    this.waitingForVisualGate = false;
+    this.fetchMorePins(false, isSilent);
   }
 
-  initIntersectionObserver() {
-    if (!("IntersectionObserver" in window) || !this.sentinel) return;
+  handleBatchVisualReady() {
+    if (this.visualGateCooldownTimer) {
+      clearTimeout(this.visualGateCooldownTimer);
+      this.visualGateCooldownTimer = null;
+    }
+    if (!this.waitingForVisualGate) return;
+    const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
+    if (!isInfiniteScrollable || !this.hasMore || (this.modal && this.modal.isOpen)) {
+      this.waitingForVisualGate = false;
+      if (!this.isLoading) {
+        this.loader.hide();
+      }
+      return;
+    }
+    const scrollRemaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+    const threshold = NetworkService.getAdaptiveConfig().scrollRemainingThreshold;
+    if (scrollRemaining < threshold) {
+      const remainingCooldown = this.getRemainingBatchCooldownMs();
+      if (remainingCooldown > 0) {
+        this.scheduleVisualGateRecheck(remainingCooldown);
+        return;
+      }
+      this.waitingForVisualGate = false;
+      if (!this.isLoading) {
+        this.fetchMorePins(false, false);
+      }
+    } else {
+      this.waitingForVisualGate = false;
+      if (!this.isLoading) {
+        this.loader.hide();
+      }
+    }
+  }
 
+  setupSentinelObserverOnly() {
+    if (!("IntersectionObserver" in window) || !this.sentinel) return;
+    if (this.observer) {
+      this.observer.disconnect();
+      this.observer = null;
+    }
+    const rootMargin = NetworkService.getAdaptiveConfig().observerRootMargin;
     this.observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
         if (entry.isIntersecting && isInfiniteScrollable) {
-          if (this.modal && this.modal.isOpen) return;
-          if (this.isLoading) {
-            this.loader.show();
-            return;
-          }
-          if (this.hasMore) {
-            this.fetchMorePins();
-          }
+          this.requestMorePinsIfAllowed(false);
         }
         if (entry.isIntersecting && this.currentMode === "saved") {
           if (this.modal && this.modal.isOpen) return;
@@ -393,11 +494,17 @@ class LotusApp {
         }
       },
       {
-        rootMargin: "800px 0px"
+        rootMargin
       }
     );
-
     this.observer.observe(this.sentinel);
+  }
+
+  initIntersectionObserver() {
+    this.setupSentinelObserverOnly();
+
+    if (this.scrollListenerBound) return;
+    this.scrollListenerBound = true;
 
     let scrollTimeout = null;
     window.addEventListener(
@@ -409,16 +516,13 @@ class LotusApp {
           if (this.modal && this.modal.isOpen) return;
           const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
           const scrollRemaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+          const threshold = NetworkService.getAdaptiveConfig().scrollRemainingThreshold;
           if (isInfiniteScrollable && this.hasMore) {
-            if (scrollRemaining < 1000) {
-              if (this.isLoading) {
-                this.loader.show();
-                return;
-              }
-              this.fetchMorePins();
+            if (scrollRemaining < threshold) {
+              this.requestMorePinsIfAllowed(false);
             }
           }
-          if (this.currentMode === "saved" && scrollRemaining < 1000) {
+          if (this.currentMode === "saved" && scrollRemaining < threshold) {
             if (this.savedList) {
               this.savedList.loadMoreSavedPins();
             }
@@ -526,7 +630,8 @@ class LotusApp {
     }
 
     if (this.currentMode === "topic") {
-      this.pendingPrefetch = false;
+      this.waitingForVisualGate = false;
+      this.lastFetchCompletedAt = 0;
       this.currentPage = 1;
       this.hasMore = true;
       this.pinService.resetTopicSession();
@@ -535,7 +640,8 @@ class LotusApp {
     }
 
     if (this.currentMode === "search") {
-      this.pendingPrefetch = false;
+      this.waitingForVisualGate = false;
+      this.lastFetchCompletedAt = 0;
       this.currentPage = 1;
       this.hasMore = true;
       this.pinService.resetSearchSession();
@@ -543,6 +649,8 @@ class LotusApp {
       return;
     }
 
+    this.waitingForVisualGate = false;
+    this.lastFetchCompletedAt = 0;
     this.feedScrollPosition = 0;
     this.feedPage = 1;
     this.feedHasMore = true;
@@ -855,16 +963,17 @@ class LotusApp {
 
   async retryFetchReset(currentSeq) {
     let retryResult = null;
+    const limit = NetworkService.getAdaptiveConfig().feedLimit || API_CONFIG.defaultLimit;
     try {
       if (this.currentMode === "feed") {
         this.pinService.resetSession();
-        retryResult = await this.pinService.getFeedPins(1, API_CONFIG.defaultLimit);
+        retryResult = await this.pinService.getFeedPins(1, limit);
       } else if (this.currentMode === "search") {
         this.pinService.resetSearchSession();
-        retryResult = await this.pinService.searchPins(this.currentQuery, 1, API_CONFIG.defaultLimit);
+        retryResult = await this.pinService.searchPins(this.currentQuery, 1, limit);
       } else if (this.currentMode === "topic") {
         this.pinService.resetTopicSession();
-        retryResult = await this.pinService.getTopicPins(this.currentQuery, 1, API_CONFIG.defaultLimit);
+        retryResult = await this.pinService.getTopicPins(this.currentQuery, 1, limit);
       }
     } catch {}
 
@@ -888,9 +997,18 @@ class LotusApp {
   async fetchMorePins(reset = false, isSilent = false) {
     if (this.isLoading && !reset) return;
     if (!this.hasMore && !reset) return;
+    if (!reset && !this.canTriggerNextBatch(false)) return;
 
-    if (reset && this.activeFetchController) {
-      this.activeFetchController.abort();
+    if (reset) {
+      this.waitingForVisualGate = false;
+      this.lastFetchCompletedAt = 0;
+      if (this.visualGateCooldownTimer) {
+        clearTimeout(this.visualGateCooldownTimer);
+        this.visualGateCooldownTimer = null;
+      }
+      if (this.activeFetchController) {
+        this.activeFetchController.abort();
+      }
     }
     this.activeFetchController = new AbortController();
     const signal = this.activeFetchController.signal;
@@ -906,24 +1024,25 @@ class LotusApp {
 
     try {
       let result;
+      const limit = NetworkService.getAdaptiveConfig().feedLimit || API_CONFIG.defaultLimit;
       if (this.currentMode === "topic") {
         result = await this.pinService.getTopicPins(
           this.currentQuery,
           this.currentPage,
-          API_CONFIG.defaultLimit,
+          limit,
           signal
         );
       } else if (this.currentMode === "search") {
         result = await this.pinService.searchPins(
           this.currentQuery,
           this.currentPage,
-          API_CONFIG.defaultLimit,
+          limit,
           signal
         );
       } else {
         result = await this.pinService.getFeedPins(
           this.currentPage,
-          API_CONFIG.defaultLimit,
+          limit,
           signal
         );
       }
@@ -960,6 +1079,19 @@ class LotusApp {
 
       if (!this.hasMore) {
         this.loader.showEnd();
+      } else if (pins.length > 0 && !(this.modal && this.modal.isOpen)) {
+        requestAnimationFrame(() => {
+          const isScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
+          if (!isScrollable || !this.hasMore || this.isLoading) return;
+          if (window.scrollY !== 0 || this.pinList.renderedPins.length >= 24) return;
+          const remaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+          if (remaining < 80) {
+            this.waitingForVisualGate = true;
+            if (this.pinList.isBatchVisualReady()) {
+              this.handleBatchVisualReady();
+            }
+          }
+        });
       }
     } catch {
       if (currentSeq !== this.fetchSeq) return;
@@ -974,12 +1106,9 @@ class LotusApp {
       if (currentSeq === this.fetchSeq) {
         this.activeFetchController = null;
         this.isLoading = false;
-        this.loader.hide();
-        if (this.pendingPrefetch) {
-          this.pendingPrefetch = false;
-          if (this.hasMore) {
-            this.fetchMorePins(false, true);
-          }
+        this.lastFetchCompletedAt = Date.now();
+        if (!this.waitingForVisualGate) {
+          this.loader.hide();
         }
       }
     }
