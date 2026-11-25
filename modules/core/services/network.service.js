@@ -18,8 +18,11 @@ export class NetworkService {
   static observedSlow = false;
   static initialSlowBoot = false;
   static hadSlowBoot = false;
+  static connectionOverrideFast = false;
   static slowStreak = 0;
   static fastStreak = 0;
+  static fastImageStreak = 0;
+  static slowImageStreak = 0;
   static recentLatencies = [];
 
   static getConnection() {
@@ -31,9 +34,23 @@ export class NetworkService {
     this.observedSlow = false;
     this.initialSlowBoot = false;
     this.hadSlowBoot = false;
+    this.connectionOverrideFast = false;
     this.slowStreak = 0;
     this.fastStreak = 0;
+    this.fastImageStreak = 0;
+    this.slowImageStreak = 0;
     this.recentLatencies = [];
+  }
+
+  static isLocalOrigin() {
+    if (typeof window === "undefined" || !window.location) return false;
+    const host = (window.location.hostname || "").toLowerCase();
+    if (!host) return false;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") return true;
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    return false;
   }
 
   static detectInitialSlowFromResources() {
@@ -44,6 +61,7 @@ export class NetworkService {
       return false;
     }
     const pageOrigin = typeof window !== "undefined" && window.location ? window.location.origin : "";
+    const isLocal = this.isLocalOrigin();
     try {
       const navEntries = performance.getEntriesByType("navigation") || [];
       const nav = navEntries[0];
@@ -51,13 +69,14 @@ export class NetworkService {
         typeof performance.now === "function" ? performance.now() : 0,
         nav && typeof nav.domContentLoadedEventEnd === "number" ? nav.domContentLoadedEventEnd : 0
       );
-      if (nav && typeof nav.responseEnd === "number" && typeof nav.requestStart === "number" && nav.requestStart > 0) {
-        if (nav.responseEnd - nav.requestStart >= 1500) {
-          if (bootTimeMs >= 4000) {
+      if (!isLocal) {
+        const navThresholdMs = this.hasStrongConnectionHint() ? 5000 : 3500;
+        if (nav && typeof nav.responseEnd === "number" && typeof nav.requestStart === "number" && nav.requestStart > 0) {
+          if (nav.responseEnd - nav.requestStart >= navThresholdMs) {
             this.initialSlowBoot = true;
             this.hadSlowBoot = true;
+            return true;
           }
-          return true;
         }
       }
       const resources = performance.getEntriesByType("resource") || [];
@@ -67,17 +86,14 @@ export class NetworkService {
         if (pageOrigin && !entry.name.startsWith(pageOrigin)) continue;
         const netTime = (typeof entry.responseEnd === "number" && typeof entry.requestStart === "number" && entry.requestStart > 0)
           ? (entry.responseEnd - entry.requestStart)
-          : entry.duration;
-        if (typeof netTime === "number" && netTime >= 1000) {
+          : 0;
+        const totalTime = typeof entry.duration === "number" ? entry.duration : 0;
+        if (Math.max(netTime, totalTime) >= 1000) {
           slowOwnResources += 1;
         }
       }
-      if ((slowOwnResources >= 2 && bootTimeMs >= 3000) || (slowOwnResources >= 1 && bootTimeMs >= 4000)) {
-        if (bootTimeMs >= 4000) {
-          this.initialSlowBoot = true;
-          this.hadSlowBoot = true;
-        }
-        return true;
+      if (slowOwnResources >= 4 && bootTimeMs >= 2400) {
+        this.hadSlowBoot = true;
       }
       return false;
     } catch {
@@ -96,23 +112,26 @@ export class NetworkService {
       }
       if (this.hadSlowBoot && this.recentLatencies.length >= 3) {
         const avg = this.recentLatencies.reduce((sum, v) => sum + v, 0) / this.recentLatencies.length;
-        if (avg < 300) {
+        if (avg < 600) {
           this.hadSlowBoot = false;
         }
       }
     }
 
     const requiredFastStreak = this.initialSlowBoot ? 3 : 2;
-    const fastThresholdMs = this.initialSlowBoot ? 800 : 1200;
-    const singleShotSlowThreshold = this.hasStrongConnectionHint() ? 7000 : 4500;
+    const fastThresholdMs = this.initialSlowBoot ? 1200 : 1800;
+    const singleShotSlowThreshold = this.hasStrongConnectionHint() ? 8500 : 7500;
+    const repeatedSlowThreshold = 4500;
 
     if (durationMs >= singleShotSlowThreshold) {
       this.observedSlow = true;
       this.slowStreak = 2;
       this.fastStreak = 0;
-    } else if (networkFailed || durationMs >= 2200) {
+      this.fastImageStreak = 0;
+    } else if (networkFailed || durationMs >= repeatedSlowThreshold) {
       this.slowStreak += 1;
       this.fastStreak = 0;
+      this.fastImageStreak = 0;
       if (this.slowStreak >= 2) {
         this.observedSlow = true;
       }
@@ -134,6 +153,73 @@ export class NetworkService {
     }
   }
 
+  static recordImageLoad(durationMs) {
+    if (typeof durationMs !== "number" || !Number.isFinite(durationMs)) return;
+    if (durationMs < 25) return;
+    const conn = this.getConnection();
+    if (conn && conn.saveData === true) return;
+
+    const slowByConn = this.isSlowConnectionDetected();
+    if (durationMs < 500) {
+      this.slowImageStreak = 0;
+      if (!slowByConn && !this.observedSlow && !this.hadSlowBoot && !this.initialSlowBoot) return;
+      this.fastImageStreak += 1;
+      if (this.fastImageStreak >= 3) {
+        const prevSlow = this.isSlowNetwork();
+        const prevMediumOrSlow = this.isMediumOrSlowLatency();
+        const prevHadSlowBoot = this.hadSlowBoot;
+        if (slowByConn) {
+          this.connectionOverrideFast = true;
+        }
+        this.observedSlow = false;
+        this.initialSlowBoot = false;
+        this.hadSlowBoot = false;
+        this.slowStreak = 0;
+        this.fastImageStreak = 0;
+        const nextSlow = this.isSlowNetwork();
+        const nextMediumOrSlow = this.isMediumOrSlowLatency();
+        const nextHadSlowBoot = this.hadSlowBoot;
+        if (prevSlow !== nextSlow || prevMediumOrSlow !== nextMediumOrSlow || prevHadSlowBoot !== nextHadSlowBoot) {
+          this.notifyChange();
+        }
+      }
+    } else if (durationMs >= 1100) {
+      this.fastImageStreak = 0;
+      this.slowImageStreak += 1;
+      if (this.slowImageStreak >= 3 && !this.hadSlowBoot) {
+        const prevMediumOrSlow = this.isMediumOrSlowLatency();
+        this.hadSlowBoot = true;
+        this.connectionOverrideFast = false;
+        const nextMediumOrSlow = this.isMediumOrSlowLatency();
+        if (prevMediumOrSlow !== nextMediumOrSlow) {
+          this.notifyChange();
+        }
+      }
+    } else {
+      this.slowImageStreak = 0;
+    }
+  }
+
+  static measureAndRecordImageLoad(url, startedAt = 0, allowFallback = true) {
+    let measuredMs = 0;
+    let hasTimingEntry = false;
+    if (url && typeof performance !== "undefined" && typeof performance.getEntriesByName === "function") {
+      const entries = performance.getEntriesByName(url);
+      const lastEntry = entries && entries.length > 0 ? entries[entries.length - 1] : null;
+      if (lastEntry && typeof lastEntry.duration === "number") {
+        hasTimingEntry = true;
+        measuredMs = lastEntry.duration;
+      }
+    }
+    if (!hasTimingEntry && allowFallback && startedAt > 0) {
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      measuredMs = now - startedAt;
+    }
+    if (measuredMs >= 25) {
+      this.recordImageLoad(measuredMs);
+    }
+  }
+
   static hasStrongConnectionHint() {
     const conn = this.getConnection();
     if (!conn || conn.saveData === true) return false;
@@ -148,22 +234,22 @@ export class NetworkService {
     if (this.isSlowNetwork()) return true;
     if (this.hadSlowBoot) return true;
     const conn = this.getConnection();
-    if (conn) {
+    if (conn && !this.connectionOverrideFast) {
       const rtt = typeof conn.rtt === "number" ? conn.rtt : 0;
       const downlink = typeof conn.downlink === "number" ? conn.downlink : 0;
-      if (rtt >= 300) {
+      if (rtt >= 350) {
         return true;
       }
-      if (downlink > 0 && downlink <= 2.5) {
+      if (downlink > 0 && downlink <= 1.7) {
         return true;
       }
-      if (rtt >= 200 && downlink > 0 && downlink <= 4) {
+      if (rtt >= 250 && downlink > 0 && downlink <= 3) {
         return true;
       }
     }
     if (this.recentLatencies.length >= 3) {
       const avg = this.recentLatencies.reduce((sum, v) => sum + v, 0) / this.recentLatencies.length;
-      if (avg >= 1200) {
+      if (avg >= 2800) {
         return true;
       }
     }
@@ -174,14 +260,15 @@ export class NetworkService {
     const conn = this.getConnection();
     if (!conn) return false;
     if (conn.saveData === true) return true;
+    if (this.connectionOverrideFast) return false;
     const type = typeof conn.effectiveType === "string" ? conn.effectiveType.toLowerCase() : "";
     if (type === "slow-2g" || type === "2g" || type === "3g") {
       return true;
     }
-    if (typeof conn.downlink === "number" && conn.downlink > 0 && conn.downlink <= 1.5) {
+    if (typeof conn.downlink === "number" && conn.downlink > 0 && conn.downlink <= 0.75) {
       return true;
     }
-    if (typeof conn.rtt === "number" && conn.rtt >= 450) {
+    if (typeof conn.rtt === "number" && conn.rtt >= 550) {
       return true;
     }
     return false;
@@ -209,7 +296,7 @@ export class NetworkService {
         scrollRemainingThreshold: 350,
         modalObserverRootMargin: "150px 0px",
         modalScrollRemainingThreshold: 250,
-        cardRootMargin: "120px",
+        cardRootMargin: "140px",
         directSampleInGrid: false,
         upgradeGridToSample: false,
         allowOriginalGridUpgrade: false,
@@ -225,19 +312,19 @@ export class NetworkService {
     return {
       effectiveType,
       isDataSaver: false,
-      feedLimit: (this.hadSlowBoot && isMediumOrSlow) ? 12 : 24,
+      feedLimit: isMediumOrSlow ? 12 : 24,
       savedPageSize: 24,
       timeoutMs: 9500,
       relatedTimeoutMs: 4500,
-      observerRootMargin: isMediumOrSlow ? "320px 0px" : "600px 0px",
+      observerRootMargin: isMediumOrSlow ? "350px 0px" : "600px 0px",
       scrollRemainingThreshold: isMediumOrSlow ? 500 : 750,
       modalObserverRootMargin: isMediumOrSlow ? "220px 0px" : "300px 0px",
       modalScrollRemainingThreshold: isMediumOrSlow ? 350 : 450,
-      cardRootMargin: "180px",
+      cardRootMargin: isMediumOrSlow ? "240px" : "360px",
       directSampleInGrid: !isMediumOrSlow,
       upgradeGridToSample: true,
       allowOriginalGridUpgrade: !isMediumOrSlow,
-      maxConcurrentUpgrades: (this.hadSlowBoot && isMediumOrSlow) ? 1 : (isMediumOrSlow ? 2 : 6),
+      maxConcurrentUpgrades: isMediumOrSlow ? 3 : 6,
       batchCooldownMs: isMediumOrSlow ? 500 : 300,
       visualGateMinRatio: 0.7,
       visualGateMaxWaitMs: 4500,
@@ -257,6 +344,9 @@ export class NetworkService {
       conn.addEventListener("change", () => {
         this.slowStreak = 0;
         this.fastStreak = 0;
+        this.fastImageStreak = 0;
+        this.slowImageStreak = 0;
+        this.connectionOverrideFast = false;
         this.recentLatencies = [];
         if (!this.isSlowConnectionDetected()) {
           this.observedSlow = false;

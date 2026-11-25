@@ -32,7 +32,7 @@ export class HttpService {
         ...fetchOptions,
         signal: controller.signal
       });
-      if (!skipTelemetry) {
+      if (!skipTelemetry && response.ok) {
         const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime;
         NetworkService.recordFetchSample(elapsed, false);
       }
