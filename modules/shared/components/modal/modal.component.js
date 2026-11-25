@@ -101,6 +101,10 @@ export class ModalComponent {
 
   destroy() {
     this.clearRelatedScrollTimer();
+    if (this.spinnerSafetyTimer) {
+      clearTimeout(this.spinnerSafetyTimer);
+      this.spinnerSafetyTimer = null;
+    }
     this.disconnectRelatedObservers();
     if (this.sentinelObserver) {
       this.sentinelObserver.disconnect();
@@ -243,6 +247,20 @@ export class ModalComponent {
       (entries) => {
         const entry = entries[0];
         if (entry && entry.isIntersecting && this.isOpen && this.hasMoreRelated) {
+          const hasScrollOverflow = Boolean(
+            this.backdrop &&
+            typeof this.backdrop.scrollHeight === "number" &&
+            typeof this.backdrop.clientHeight === "number" &&
+            this.backdrop.scrollHeight > this.backdrop.clientHeight
+          );
+          if (
+            NetworkService.isMediumOrSlowLatency() &&
+            hasScrollOverflow &&
+            (this.backdrop.scrollTop || 0) <= 20 &&
+            this.renderedRelatedPins.length >= 4
+          ) {
+            return;
+          }
           if (this.isLoadingRelated) {
             this.pendingRelatedPrefetch = true;
             if (this.relatedLoader) {
@@ -426,7 +444,9 @@ export class ModalComponent {
     const startSampleFromThumb = () => {
       const sampleImg = new Image();
       sampleImg.referrerPolicy = "no-referrer";
+      const sampleStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       sampleImg.onload = () => {
+        NetworkService.measureAndRecordImageLoad(sampleCandidate, sampleStartedAt, true);
         if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
           this.img.src = sampleCandidate;
           hideSpinner();
@@ -683,6 +703,7 @@ export class ModalComponent {
       const initialSrc = shouldDirectLoad ? (sampleSrc || thumbSrc) : (thumbSrc || sampleSrc);
       const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
 
+      let baseLoadStartedAt = 0;
       let isBaseLoaded = false;
       let isIntersecting = false;
       let isQueued = false;
@@ -773,8 +794,15 @@ export class ModalComponent {
         this.relatedUpgradeTriggers.add(tryUpgrade);
       }
 
-      const onImageLoaded = () => {
+      const onImageLoaded = (fromSyncCache = false) => {
         isBaseLoaded = true;
+        if (!fromSyncCache) {
+          NetworkService.measureAndRecordImageLoad(
+            img.currentSrc || img.src || "",
+            baseLoadStartedAt,
+            img.loading === "eager"
+          );
+        }
         img.classList.add("loaded");
         if (!hasDistinctSample || isUpgraded) {
           cleanupObserver();
@@ -785,7 +813,7 @@ export class ModalComponent {
         }
       };
 
-      img.addEventListener("load", onImageLoaded);
+      img.addEventListener("load", () => onImageLoaded(false));
 
       img.onerror = () => {
         if (!fallbackAttempted) {
@@ -802,13 +830,14 @@ export class ModalComponent {
         }
         cleanupObserver();
       };
+      baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       img.src = initialSrc;
 
       if (img.complete && img.naturalWidth > 0) {
-        onImageLoaded();
+        onImageLoaded(true);
       }
 
-      if (hasDistinctSample && "IntersectionObserver" in window && card) {
+      if ((!isBaseLoaded || hasDistinctSample) && "IntersectionObserver" in window && card) {
         observer = new IntersectionObserver(
           (entries) => {
             if (!card.isConnected || !this.isOpen) {
@@ -819,7 +848,12 @@ export class ModalComponent {
               isIntersecting = Boolean(entry.isIntersecting);
               if (isIntersecting) {
                 if (!isBaseLoaded && img.loading === "lazy") {
+                  baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
                   img.loading = "eager";
+                }
+                if (isBaseLoaded && (!hasDistinctSample || isUpgraded)) {
+                  cleanupObserver();
+                  return;
                 }
                 if (isBaseLoaded && canAutoUpgrade()) {
                   startSampleUpgrade();
@@ -979,7 +1013,7 @@ export class ModalComponent {
 
       if (uniqueRelated.length === 0) {
         this.emptyRelatedRetries = (this.emptyRelatedRetries || 0) + 1;
-        if (this.emptyRelatedRetries < 4) {
+        if (this.emptyRelatedRetries < 2) {
           this.relatedPage += 1;
           return this.loadRelatedPins(pin, false, isSilent, restoreScrollTop);
         }

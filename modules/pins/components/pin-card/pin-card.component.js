@@ -119,6 +119,7 @@ export class PinCardComponent {
     };
 
     let sourceIndex = 0;
+    let baseLoadStartedAt = 0;
     let isBaseLoaded = false;
     let baseSettledNotified = false;
     let isIntersecting = false;
@@ -307,8 +308,15 @@ export class PinCardComponent {
       this.upgradeTriggers.add(tryUpgrade);
     }
 
-    const onImageLoaded = () => {
+    const onImageLoaded = (fromSyncCache = false) => {
       isBaseLoaded = true;
+      if (!fromSyncCache && sourceIndex === 0) {
+        NetworkService.measureAndRecordImageLoad(
+          img.currentSrc || img.src || "",
+          baseLoadStartedAt,
+          img.loading === "eager"
+        );
+      }
       notifyBaseSettled();
       removeRetryBtn();
       img.classList.remove("error");
@@ -327,7 +335,7 @@ export class PinCardComponent {
       }
     };
 
-    img.addEventListener("load", onImageLoaded);
+    img.addEventListener("load", () => onImageLoaded(false));
 
     img.addEventListener("error", () => {
       sourceIndex++;
@@ -344,11 +352,12 @@ export class PinCardComponent {
       }
     });
 
+    baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     img.src = uniqueSources[0] || "";
 
     if (img.complete && img.naturalWidth > 0) {
       img.classList.add("is-cached");
-      onImageLoaded();
+      onImageLoaded(true);
     }
 
     if ((!isBaseLoaded || hasDistinctSample) && "IntersectionObserver" in window && card) {
@@ -362,6 +371,7 @@ export class PinCardComponent {
             isIntersecting = Boolean(entry.isIntersecting);
             if (isIntersecting) {
               if (!isBaseLoaded && img.loading === "lazy") {
+                baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
                 img.loading = "eager";
               }
               if (isBaseLoaded && sourceIndex === 0 && canAutoUpgrade()) {
