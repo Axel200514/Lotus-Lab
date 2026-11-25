@@ -1,7 +1,9 @@
 import { NetworkService } from "../../core/services/network.service.js?v=6.2";
 
 const DEFAULT_MAX_CONCURRENT_UPGRADES = 6;
-const COMPACT_ORIGINAL_MAX_PIXELS = 1400000;
+const COMPACT_ORIGINAL_MAX_PIXELS = 2200000;
+const MEDIUM_ORIGINAL_MAX_PIXELS = 4500000;
+const COMPACT_PNG_MAX_PIXELS = 700000;
 
 export function isOriginalImageUrl(url, pin = null) {
   if (pin && pin.hasSample === false) return true;
@@ -13,10 +15,16 @@ export function isOriginalImageUrl(url, pin = null) {
 
 export function isCompactOriginalImage(url, pin = null) {
   if (!url || typeof url !== "string") return false;
-  if (!/\.(?:jpe?g|webp)(?:[?#]|$)/i.test(url)) return false;
   if (!pin || typeof pin.width !== "number" || typeof pin.height !== "number") return false;
   if (pin.width <= 0 || pin.height <= 0) return false;
-  return (pin.width * pin.height) <= COMPACT_ORIGINAL_MAX_PIXELS;
+  const pixels = pin.width * pin.height;
+  if (/\.(?:jpe?g|webp)(?:[?#]|$)/i.test(url)) {
+    return pixels <= COMPACT_ORIGINAL_MAX_PIXELS;
+  }
+  if (/\.png(?:[?#]|$)/i.test(url)) {
+    return pixels <= COMPACT_PNG_MAX_PIXELS;
+  }
+  return false;
 }
 
 export function canDirectLoadGridImage(sampleUrl, pin = null) {
@@ -32,7 +40,17 @@ export function canAutoUpgradeImage(targetUrl, baseUrl, pin = null) {
   const liveConfig = NetworkService.getAdaptiveConfig();
   if (!liveConfig.upgradeGridToSample || NetworkService.isSlowNetwork()) return false;
   if (isOriginalImageUrl(targetUrl, pin) && !liveConfig.allowOriginalGridUpgrade && !isCompactOriginalImage(targetUrl, pin)) {
-    return false;
+    const isReasonableJpeg =
+      /\.(?:jpe?g|webp)(?:[?#]|$)/i.test(targetUrl) &&
+      pin &&
+      typeof pin.width === "number" &&
+      typeof pin.height === "number" &&
+      pin.width > 0 &&
+      pin.height > 0 &&
+      (pin.width * pin.height) <= MEDIUM_ORIGINAL_MAX_PIXELS;
+    if (!isReasonableJpeg) {
+      return false;
+    }
   }
   return true;
 }

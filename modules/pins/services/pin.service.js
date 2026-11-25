@@ -5,6 +5,7 @@ import { PinModel } from "../../shared/models/pin.model.js?v=6.2";
 import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.2";
 
 const MAX_CACHE_ENTRIES = 100;
+const MAX_EXHAUSTED_TAG_ENTRIES = 200;
 const SPANISH_WORDS_REGEX = /\b(?:paisaje|bosque|espada|gato|perro|chica|chico|mujer|hombre|noche|cielo|playa|flores|fuego|agua|hielo|nieve|oscuridad|estrella|ciudad|castillo|escuela|vestido|cabello|alas|demonio|bruja|caballero|guerrero|princesa|armadura|fondo|pantalla|dibujo|retrato|atardecer|montana|espacio|guitarra|sombrero)\b/i;
 
 export class PinService {
@@ -12,6 +13,7 @@ export class PinService {
     this.cache = new Map();
     this.translationCache = new Map();
     this.tagResolutionCache = new Map();
+    this.exhaustedTagPages = new Map();
     this.sessionSeenIds = new Set();
     this.sessionSeenArtworks = new Set();
     this.resetSession();
@@ -50,6 +52,24 @@ export class PinService {
     if (this.cache) {
       this.cache.clear();
     }
+    if (this.exhaustedTagPages) {
+      this.exhaustedTagPages.clear();
+    }
+  }
+
+  markTagExhausted(cleanTag, maxPage) {
+    if (!cleanTag || typeof maxPage !== "number" || maxPage < 0) return;
+    const prev = this.exhaustedTagPages.get(cleanTag);
+    const next = typeof prev === "number" ? Math.min(prev, maxPage) : maxPage;
+    if (this.exhaustedTagPages.has(cleanTag)) {
+      this.exhaustedTagPages.delete(cleanTag);
+    } else if (this.exhaustedTagPages.size >= MAX_EXHAUSTED_TAG_ENTRIES) {
+      const oldestKey = this.exhaustedTagPages.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.exhaustedTagPages.delete(oldestKey);
+      }
+    }
+    this.exhaustedTagPages.set(cleanTag, next);
   }
 
   nextFeedPage() {
@@ -785,21 +805,43 @@ export class PinService {
       }
     };
 
+    const triedTags = new Set();
+
     const fetchTag = async (tag) => {
       if (signal && signal.aborted) return [];
-      const clean = tag.replace(/[*]+/g, "").trim();
+      const clean = (tag || "").replace(/[*]+/g, "").trim();
+      if (!clean || triedTags.has(clean)) return [];
+      const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
+      if (typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage) {
+        return [];
+      }
+      triedTags.add(clean);
       const fetchAmount = Math.max(18, limit * 3);
       const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(clean)}&page=${page}&limit=${fetchAmount}`;
       const relatedTimeoutMs = NetworkService.getAdaptiveConfig().relatedTimeoutMs;
       try {
-        const res = await HttpService.fetchWithTimeout(url, { timeoutMs: relatedTimeoutMs, signal });
+        const res = await HttpService.fetchWithTimeout(url, { timeoutMs: relatedTimeoutMs, signal, trackNetwork: false });
         if (res.ok) {
           const text = await res.text();
           const safeText = (text || "").trim();
+          if (!safeText) {
+            if (!signal || !signal.aborted) {
+              this.markTagExhausted(clean, Math.max(0, page - 1));
+            }
+            return [];
+          }
           if (safeText.startsWith("[")) {
             const data = JSON.parse(safeText);
-            return Array.isArray(data) ? data : [];
+            const list = Array.isArray(data) ? data : [];
+            if (list.length === 0 && (!signal || !signal.aborted)) {
+              this.markTagExhausted(clean, Math.max(0, page - 1));
+            } else if (list.length < fetchAmount && (!signal || !signal.aborted)) {
+              this.markTagExhausted(clean, page);
+            }
+            return list;
           }
+        } else if (res.status === 404 && (!signal || !signal.aborted)) {
+          this.markTagExhausted(clean, Math.max(0, page - 1));
         }
       } catch {}
       return [];
@@ -807,7 +849,13 @@ export class PinService {
 
     const queryTags = [];
     if (anchors.primaryCharacter && anchors.primarySeries) {
-      queryTags.push(`${anchors.primaryCharacter} ${anchors.primarySeries}`);
+      const charLower = anchors.primaryCharacter.toLowerCase();
+      const seriesLower = anchors.primarySeries.toLowerCase();
+      if (charLower === seriesLower || charLower.includes(`(${seriesLower})`)) {
+        queryTags.push(anchors.primaryCharacter);
+      } else {
+        queryTags.push(`${anchors.primaryCharacter} ${anchors.primarySeries}`);
+      }
     } else if (anchors.primaryCharacter) {
       queryTags.push(anchors.primaryCharacter);
     } else if (anchors.primarySeries) {
@@ -821,14 +869,21 @@ export class PinService {
       if (queryTags.length >= 6) break;
     }
 
-    if (queryTags.length > 0 && (!signal || !signal.aborted)) {
-      const firstBatch = await fetchTag(queryTags[0]);
+    const activeQueryTags = queryTags.filter((tag) => {
+      const clean = tag.replace(/[*]+/g, "").trim();
+      if (!clean) return false;
+      const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
+      return !(typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage);
+    });
+
+    if (activeQueryTags.length > 0 && (!signal || !signal.aborted)) {
+      const firstBatch = await fetchTag(activeQueryTags[0]);
       appendUniquePins(firstBatch);
     }
 
-    if (results.length < limit && queryTags.length > 1 && (!signal || !signal.aborted)) {
-      const maxSecondary = NetworkService.isSlowNetwork() ? 2 : 4;
-      const secondaryTags = queryTags.slice(1, maxSecondary);
+    if (results.length < limit && activeQueryTags.length > 1 && (!signal || !signal.aborted)) {
+      const maxSecondary = NetworkService.isMediumOrSlowLatency() ? 2 : 4;
+      const secondaryTags = activeQueryTags.slice(1, maxSecondary);
       const settled = await Promise.allSettled(secondaryTags.map((t) => fetchTag(t)));
       for (const entry of settled) {
         if (results.length >= limit) break;
@@ -841,17 +896,30 @@ export class PinService {
     if (results.length === 0 && (!signal || !signal.aborted)) {
       if (anchors.primaryCharacter) {
         const cleanChar = anchors.primaryCharacter.replace(/[*]+/g, "").trim();
-        const fallbackData = await this.executeSafebooruFetch(cleanChar, page, limit, 0, signal);
-        appendUniquePins(fallbackData);
+        if (cleanChar && !triedTags.has(cleanChar)) {
+          const fallbackData = await fetchTag(cleanChar);
+          appendUniquePins(fallbackData);
+        }
       }
       if (results.length === 0 && anchors.allAnchors.length > 0) {
-        const settledFallbacks = await Promise.allSettled(
-          anchors.allAnchors.slice(0, 3).map((t) => this.executeSafebooruFetch(t.replace(/[*]+/g, "").trim(), page, limit, 0, signal))
-        );
-        for (const entry of settledFallbacks) {
-          if (results.length >= limit) break;
-          if (entry.status === "fulfilled") {
-            appendUniquePins(entry.value);
+        const fallbackAnchors = [];
+        for (const rawAnchor of anchors.allAnchors) {
+          const clean = (rawAnchor || "").replace(/[*]+/g, "").trim();
+          if (!clean || triedTags.has(clean) || fallbackAnchors.includes(clean)) continue;
+          const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
+          if (typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage) continue;
+          fallbackAnchors.push(clean);
+          if (fallbackAnchors.length >= 2) break;
+        }
+        if (fallbackAnchors.length > 0) {
+          const settledFallbacks = await Promise.allSettled(
+            fallbackAnchors.map((t) => fetchTag(t))
+          );
+          for (const entry of settledFallbacks) {
+            if (results.length >= limit) break;
+            if (entry.status === "fulfilled") {
+              appendUniquePins(entry.value);
+            }
           }
         }
       }
