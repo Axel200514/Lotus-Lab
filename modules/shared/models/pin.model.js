@@ -1,5 +1,5 @@
-import { isCharacterTag } from "../utils/storage.utils.js?v=6.2";
-import { deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.2";
+import { isCharacterTag } from "../utils/storage.utils.js?v=6.3";
+import { deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.3";
 
 const decodeHtmlEntities = (str) => {
   if (typeof str !== "string" || !str.includes("&")) return str || "";

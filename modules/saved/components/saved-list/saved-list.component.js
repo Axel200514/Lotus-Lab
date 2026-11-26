@@ -1,5 +1,5 @@
-import { showToast } from "../../../shared/utils/ui.utils.js?v=6.2";
-import { NetworkService } from "../../../core/services/network.service.js?v=6.2";
+import { showToast } from "../../../shared/utils/ui.utils.js?v=6.3";
+import { NetworkService } from "../../../core/services/network.service.js?v=6.3";
 
 export class SavedListComponent {
   constructor(pinListComponent, savedService, loaderComponent, onExploreClick) {

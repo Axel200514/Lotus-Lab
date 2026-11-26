@@ -1,7 +1,7 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.2";
-import { HttpService } from "../../core/services/http.service.js?v=6.2";
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.2";
-import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.2";
+import { API_CONFIG } from "../../../app/app.config.js?v=6.3";
+import { HttpService } from "../../core/services/http.service.js?v=6.3";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.3";
+import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.3";
 
 const CACHE_KEY = "lotus_explore_cache_v34";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000;

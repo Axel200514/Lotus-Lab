@@ -1,7 +1,7 @@
-import { showToast, copyToClipboard } from "../../../shared/utils/ui.utils.js?v=6.2";
-import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.2";
-import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.2";
-import { NetworkService } from "../../../core/services/network.service.js?v=6.2";
+import { showToast, copyToClipboard } from "../../../shared/utils/ui.utils.js?v=6.3";
+import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.3";
+import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.3";
+import { NetworkService } from "../../../core/services/network.service.js?v=6.3";
 
 export class PinListComponent {
   constructor(container, template, savedService, callbacks = {}) {

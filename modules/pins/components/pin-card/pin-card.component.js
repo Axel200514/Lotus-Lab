@@ -1,5 +1,5 @@
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.2";
-import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.2";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.3";
+import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.3";
 
 export class PinCardComponent {
   constructor(template) {
