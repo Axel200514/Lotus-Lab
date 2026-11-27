@@ -3,11 +3,28 @@ export class TagFilterComponent {
     this.containerEl = containerEl;
     this.onSelectTag = onSelectTag;
     this.chips = [];
+    this.allTags = [];
+    this.lastIsMobile = window.innerWidth <= 768;
+    this.resizeTimer = null;
     this.init();
     this.setTags([]);
+    window.addEventListener("resize", () => {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = setTimeout(() => {
+        const nowMobile = window.innerWidth <= 768;
+        if (nowMobile !== this.lastIsMobile && this.allTags.length > 0) {
+          const activeChip = this.chips.find((c) => c.classList.contains("active"));
+          const activeQuery = activeChip ? (activeChip.dataset.query || "") : "";
+          this.setTags(this.allTags);
+          this.selectByTag(activeQuery);
+        }
+      }, 180);
+    });
   }
 
   setTags(tags = []) {
+    this.allTags = Array.isArray(tags) ? [...tags] : [];
+    this.lastIsMobile = window.innerWidth <= 768;
     this.containerEl.textContent = "";
     const fragment = document.createDocumentFragment();
 
@@ -18,8 +35,7 @@ export class TagFilterComponent {
     allBtn.textContent = "All";
     fragment.appendChild(allBtn);
 
-    const isMobile = window.innerWidth <= 768;
-    const items = tags.slice(0, isMobile ? 8 : 14);
+    const items = this.allTags.slice(0, this.lastIsMobile ? 8 : 14);
 
     items.forEach((item) => {
       const btn = document.createElement("button");

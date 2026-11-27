@@ -6,9 +6,13 @@ export class NavbarComponent {
     this.searchContainer = document.querySelector(".search-container");
     this.navButtons = document.querySelectorAll(".nav-btn");
     this.brandLink = document.getElementById("brand-link");
+    this.resizeTimer = null;
     this.handleResponsivePlacement();
     this.init();
-    window.addEventListener("resize", () => this.handleResponsivePlacement());
+    window.addEventListener("resize", () => {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = setTimeout(() => this.handleResponsivePlacement(), 120);
+    });
   }
 
   handleResponsivePlacement() {

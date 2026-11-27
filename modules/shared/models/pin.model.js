@@ -158,11 +158,11 @@ export class PinModel {
     let authorHref = `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`;
     let domain = "safebooru.org";
 
-    const explicitArtistTag = filteredTags.find((t) => t.endsWith("_(artist)"));
+    const explicitArtistTag = rawTags.find((t) => t.endsWith("_(artist)"));
     if (!authorName && explicitArtistTag) {
       const cleanArtist = explicitArtistTag.replace(/_\(artist\)$/, "");
       authorName = `@${cleanArtist}`;
-      authorHref = `https://safebooru.org/index.php?page=post&s=list&tags=${encodeURIComponent(cleanArtist)}`;
+      authorHref = `https://safebooru.org/index.php?page=post&s=list&tags=${encodeURIComponent(explicitArtistTag)}`;
     }
 
     if (!authorName && (src.includes("twitter.com/") || src.includes("x.com/"))) {

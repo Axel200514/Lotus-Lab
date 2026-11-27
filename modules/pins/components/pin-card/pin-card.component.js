@@ -14,10 +14,6 @@ export class PinCardComponent {
     return this.upgradeQueueManager.queue;
   }
 
-  get activeUpgrades() {
-    return this.upgradeQueueManager.active;
-  }
-
   disconnectAll() {
     for (const obs of this.observers) {
       obs.disconnect();
@@ -29,10 +25,6 @@ export class PinCardComponent {
     }
     this.retryTimers.clear();
     this.upgradeQueueManager.reset();
-  }
-
-  getMaxConcurrentUpgrades() {
-    return this.upgradeQueueManager.getMaxConcurrent();
   }
 
   flushUpgradeQueue() {
@@ -56,7 +48,7 @@ export class PinCardComponent {
     this.upgradeQueueManager.drain();
   }
 
-  render(pin, isSaved, callbacks = {}, options = {}) {
+  render(pin, _isSaved = false, callbacks = {}, options = {}) {
     const clone = this.template.content.cloneNode(true);
     const card = clone.querySelector(".pin-card");
     if (card && pin.id) {
@@ -168,6 +160,34 @@ export class PinCardComponent {
       }
     };
 
+    const attachObserver = () => {
+      if (observer || !("IntersectionObserver" in window) || !card) return;
+      const liveConfig = NetworkService.getAdaptiveConfig();
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!card.isConnected) {
+            cleanupObserver();
+            return;
+          }
+          for (const entry of entries) {
+            isIntersecting = Boolean(entry.isIntersecting);
+            if (isIntersecting) {
+              if (!isBaseLoaded && img.loading === "lazy") {
+                baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                img.loading = "eager";
+              }
+              if (isBaseLoaded && sourceIndex === 0 && canAutoUpgrade()) {
+                startSampleUpgrade();
+              }
+            }
+          }
+        },
+        { rootMargin: liveConfig.cardRootMargin }
+      );
+      this.observers.add(observer);
+      observer.observe(card);
+    };
+
     const showRetryBtn = () => {
       if (!mediaWrapper || retryBtn) return;
       retryBtn = document.createElement("button");
@@ -196,6 +216,8 @@ export class PinCardComponent {
           mediaWrapper.classList.remove("is-loaded");
         }
         removeRetryBtn();
+        attachObserver();
+        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
         img.src = uniqueSources[0] || "";
       });
       mediaWrapper.appendChild(retryBtn);
@@ -360,30 +382,12 @@ export class PinCardComponent {
       onImageLoaded(true);
     }
 
-    if ((!isBaseLoaded || hasDistinctSample) && "IntersectionObserver" in window && card) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          if (!card.isConnected) {
-            cleanupObserver();
-            return;
-          }
-          for (const entry of entries) {
-            isIntersecting = Boolean(entry.isIntersecting);
-            if (isIntersecting) {
-              if (!isBaseLoaded && img.loading === "lazy") {
-                baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                img.loading = "eager";
-              }
-              if (isBaseLoaded && sourceIndex === 0 && canAutoUpgrade()) {
-                startSampleUpgrade();
-              }
-            }
-          }
-        },
-        { rootMargin: config.cardRootMargin }
-      );
-      this.observers.add(observer);
-      observer.observe(card);
+    if (!isBaseLoaded || hasDistinctSample) {
+      attachObserver();
+    }
+
+    if (card) {
+      card._cleanupPinCard = cleanupObserver;
     }
 
     titleEl.textContent = pin.title;

@@ -336,6 +336,7 @@ export class ExploreMainComponent {
       removeBtn.className = "recent-chip-remove";
       removeBtn.textContent = "×";
       removeBtn.title = `Remove ${query}`;
+      removeBtn.setAttribute("aria-label", `Remove ${query}`);
       removeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         StorageUtils.removeRecentSearch(query);
@@ -464,6 +465,7 @@ export class ExploreMainComponent {
     const displayTitle = this.cleanText(item.title);
     titleText.textContent = displayTitle;
     shortcutBtn.title = `Explore ${displayTitle}`;
+    shortcutBtn.setAttribute("aria-label", `Explore ${displayTitle}`);
 
     const thumbsFragment = document.createDocumentFragment();
     const seenThumbKeys = new Set();

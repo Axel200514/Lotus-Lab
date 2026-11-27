@@ -83,9 +83,21 @@ export class PinListComponent {
 
   removePin(pinId) {
     if (!pinId) return;
+    const targetPin = this.renderedPins.find((p) => p.id === pinId);
     this.renderedPins = this.renderedPins.filter((p) => p.id !== pinId);
-    const card = this.container.querySelector(`.pin-card[data-id="${pinId}"]`);
+    const escapedId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+      ? CSS.escape(String(pinId))
+      : String(pinId).replace(/["\\]/g, "\\$&");
+    const card = this.container.querySelector(`.pin-card[data-id="${escapedId}"]`);
     if (card) {
+      const colIdx = this.columns.indexOf(card.parentElement);
+      if (colIdx >= 0 && targetPin) {
+        const ratio = targetPin.height && targetPin.width ? targetPin.height / targetPin.width : 1.33;
+        this.columnHeights[colIdx] = Math.max(0, (this.columnHeights[colIdx] || 0) - ratio);
+      }
+      if (typeof card._cleanupPinCard === "function") {
+        card._cleanupPinCard();
+      }
       card.remove();
     }
   }
@@ -184,12 +196,10 @@ export class PinListComponent {
       if (this.renderedPins.some((p) => p.id === pin.id || (p.artworkKey && p.artworkKey === pin.artworkKey))) return;
 
       this.renderedPins.push(pin);
-      const isSaved = this.savedService.isSaved(pin.id);
       const isPriority = isInitialBatch && renderedInBatch < priorityLimit;
       renderedInBatch += 1;
-      const cardNode = this.cardComponent.render(pin, isSaved, {
+      const cardNode = this.cardComponent.render(pin, false, {
         onClick: this.callbacks.onPinClick,
-        onToggleSave: (p) => this.savedService.toggleSave(p),
         onShare: async (p) => {
           const shareUrl = `${window.location.origin}${window.location.pathname}#pin=${encodeURIComponent(p.id)}`;
           if (navigator.share && window.isSecureContext) {

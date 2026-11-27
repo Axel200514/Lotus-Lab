@@ -54,10 +54,6 @@ export class SearchBarComponent {
     }
   }
 
-  getValue() {
-    return this.inputEl.value.trim();
-  }
-
   blur() {
     this.inputEl.blur();
   }
