@@ -14,10 +14,6 @@ export class SavedService {
     return rawList.map((item) => new PinModel(item));
   }
 
-  getAllSaved() {
-    return this.getSavedPins();
-  }
-
   isSaved(pinId) {
     return StorageUtils.isSaved(pinId);
   }
@@ -50,17 +46,18 @@ export class SavedService {
     );
 
     const newPins = [];
-    let skippedCount = 0;
+    let duplicateCount = 0;
+    let invalidCount = 0;
 
     for (const raw of pinList) {
       if (!raw || typeof raw !== "object") {
-        skippedCount++;
+        invalidCount++;
         continue;
       }
 
       const rawImg = raw.previewUrl || raw.image || raw.sampleUrl || raw.fullUrl || "";
       if (!rawImg || typeof rawImg !== "string" || !/^https?:\/\//i.test(rawImg.trim())) {
-        skippedCount++;
+        invalidCount++;
         continue;
       }
 
@@ -68,13 +65,13 @@ export class SavedService {
       const artKey = normalizeArtworkKey(strId, raw.artworkKey);
 
       if ((strId && existingIds.has(strId)) || (artKey && existingArtKeys.has(artKey))) {
-        skippedCount++;
+        duplicateCount++;
         continue;
       }
 
       const model = new PinModel(raw);
       if (!model.previewUrl) {
-        skippedCount++;
+        invalidCount++;
         continue;
       }
 
@@ -91,7 +88,7 @@ export class SavedService {
       const compactedCurrent = currentPins.map((p) => new PinModel(p).toCompact());
       const merged = [...newPins, ...compactedCurrent];
       try {
-        localStorage.setItem("lotus_saved_pins", JSON.stringify(merged));
+        StorageUtils.setSavedPins(merged);
       } catch {
         throw new Error("Local storage quota exceeded");
       }
@@ -100,7 +97,9 @@ export class SavedService {
 
     return {
       addedCount: newPins.length,
-      skippedCount,
+      duplicateCount,
+      invalidCount,
+      skippedCount: duplicateCount + invalidCount,
       totalCount: currentPins.length + newPins.length
     };
   }

@@ -4,7 +4,7 @@ const VIEWED_PINS_KEY = "lotus_viewed_pins_history";
 export const IDEAS_CACHE_KEY = "lotus_ideas_cache_v32";
 const FEED_SEEN_KEY = "lotus_feed_seen_ids";
 
-export const ATTR_REGEX = /(?:^|_)(hair|streaks|eyes|skin|clothes|dress|skirt|shirt|pants|shoes|socks|boots|sleeves|sweater|jacket|coat|hoodie|uniform|lapels|collar|cuffs|zipper|earrings|necklace|cape|cloak|swimsuit|bikini|gloves|ribbon|bow|belt|scarf|hat|cap|body|torso|arm|leg|hand|fingers|neck|mouth|smile|blush|ahoge|twintails|ponytail|bangs|braid|holding|eyebrows|teeth|tongue|breasts|ass|belly|pocket|print|clenched|cropped|symbol|character_name|commentary|request|style|view|pose|solo|focus|looking|background|monochrome|greyscale|highres|absurdres|watermark|signature|text|sky|scenery|weapon|sword|tree|clouds|flowers|food|animal|room|window|outdoors|indoors|night|day|sunlight|sunset|light|shadow|gradient)(?:_|$)/i;
+export const ATTR_REGEX = /(?:^|_)(hair|streaks|eyes|skin|clothes|dress|skirt|shirt|pants|shoes|socks|boots|sleeves|sweater|jacket|coat|hoodie|uniform|lapels|collar|cuffs|zipper|earrings|necklace|cape|cloak|swimsuit|bikini|gloves|ribbon|bow|belt|scarf|hat|cap|pantyhose|stockings|tights|thighhighs|leggings|necktie|bowtie|tie|costume|alternate_costume|underwear|panties|bra|shorts|jeans|blazer|cardigan|vest|apron|choker|bracelet|glasses|eyewear|headphones|wings|tail|ears|horns|halo|body|torso|arm|leg|hand|fingers|neck|mouth|smile|blush|ahoge|twintails|ponytail|bangs|braid|holding|eyebrows|teeth|tongue|breasts|ass|belly|pocket|print|clenched|cropped|symbol|character_name|commentary|request|style|view|pose|solo|focus|looking|background|monochrome|greyscale|highres|absurdres|watermark|signature|text|sky|scenery|weapon|sword|tree|clouds|flowers|food|animal|room|window|outdoors|indoors|night|day|sunlight|sunset|light|shadow|gradient)(?:_|$)/i;
 export const NON_CHARACTER_SUFFIX_REGEX = /\((?:mtf|ftm|style|cosplay|medium|concept|clothing|artist|parody|meme|object|anatomy|organ|symbol|pose|view|scenery|room|series)\)$/i;
 
 export const KNOWN_CHARACTER_SERIES_REGEX = /^(?:sword_art_online|animal_crossing|light_yagami|spice_&_wolf|spice_and_wolf|blue_archive|dark_souls|hollow_knight|angel_beats|black_rock_shooter)(?:_|$)/i;
@@ -69,22 +69,48 @@ export const isArtworkDuplicate = (a, b) => {
 };
 
 export class StorageUtils {
+  static _lastSavedRaw = null;
+  static _savedPinsCache = null;
+  static _savedIdsCache = null;
+
   static isThematicTag(tag) {
     return isCharacterTag(tag);
   }
 
-  static getSavedPins() {
+  static _syncSavedCache() {
     try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      return data ? JSON.parse(data) : [];
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === this._lastSavedRaw && this._savedPinsCache && this._savedIdsCache) {
+        return;
+      }
+      const parsed = raw ? JSON.parse(raw) : [];
+      const list = Array.isArray(parsed) ? parsed : [];
+      this._lastSavedRaw = raw;
+      this._savedPinsCache = list;
+      this._savedIdsCache = new Set(list.map((p) => String(p && p.id)));
     } catch {
-      return [];
+      this._lastSavedRaw = null;
+      this._savedPinsCache = [];
+      this._savedIdsCache = new Set();
     }
   }
 
+  static getSavedPins() {
+    this._syncSavedCache();
+    return this._savedPinsCache.slice();
+  }
+
+  static setSavedPins(list) {
+    const serialized = JSON.stringify(list);
+    localStorage.setItem(STORAGE_KEY, serialized);
+    this._lastSavedRaw = serialized;
+    this._savedPinsCache = list.slice();
+    this._savedIdsCache = new Set(list.map((p) => String(p && p.id)));
+  }
+
   static isSaved(pinId) {
-    const list = this.getSavedPins();
-    return list.some((p) => String(p.id) === String(pinId));
+    this._syncSavedCache();
+    return this._savedIdsCache.has(String(pinId));
   }
 
   static toggleSave(pin) {
@@ -94,7 +120,7 @@ export class StorageUtils {
     if (index >= 0) {
       list.splice(index, 1);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        this.setSavedPins(list);
       } catch {
         return true;
       }
@@ -120,7 +146,7 @@ export class StorageUtils {
       };
       list.unshift(compact);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        this.setSavedPins(list);
       } catch {
         return false;
       }
@@ -229,14 +255,6 @@ export class StorageUtils {
   static clearIdeasCache() {
     try {
       localStorage.removeItem(IDEAS_CACHE_KEY);
-      localStorage.removeItem("lotus_ideas_cache_v22");
-      localStorage.removeItem("lotus_ideas_cache_v21");
-      localStorage.removeItem("lotus_ideas_cache_v20");
-      localStorage.removeItem("lotus_ideas_cache_v19");
-      localStorage.removeItem("lotus_ideas_cache_v18");
-      localStorage.removeItem("lotus_ideas_cache_v17");
-      localStorage.removeItem("lotus_ideas_cache_v16");
-      localStorage.removeItem("lotus_ideas_cache_v15");
       localStorage.removeItem("lotus_ideas_for_you_cache");
       this.resetTasteDirty();
     } catch {}

@@ -48,7 +48,14 @@ export class SavedListComponent {
             this.render();
 
             if (result.addedCount > 0) {
-              const skipMsg = result.skippedCount > 0 ? `${result.skippedCount} duplicates skipped` : "Saved to your collections";
+              const parts = [];
+              if (result.duplicateCount > 0) {
+                parts.push(`${result.duplicateCount} duplicate${result.duplicateCount > 1 ? "s" : ""}`);
+              }
+              if (result.invalidCount > 0) {
+                parts.push(`${result.invalidCount} invalid`);
+              }
+              const skipMsg = parts.length > 0 ? `${parts.join(", ")} skipped` : "Saved to your collections";
               showToast({
                 title: `Imported ${result.addedCount} pin${result.addedCount > 1 ? "s" : ""}!`,
                 subtitle: skipMsg,
@@ -57,10 +64,27 @@ export class SavedListComponent {
                 duration: 2800
               });
               this.updateCount(result.totalCount, true);
-            } else {
+            } else if (result.invalidCount > 0 && result.duplicateCount === 0) {
+              showToast({
+                title: "No valid pins found",
+                subtitle: `${result.invalidCount} invalid entr${result.invalidCount > 1 ? "ies" : "y"} skipped`,
+                type: "default",
+                icon: "info",
+                duration: 2600
+              });
+            } else if (result.duplicateCount > 0) {
+              const invalidNote = result.invalidCount > 0 ? `, ${result.invalidCount} invalid` : "";
               showToast({
                 title: "Collection already up to date",
-                subtitle: `${result.skippedCount} duplicate${result.skippedCount > 1 ? "s" : ""} skipped`,
+                subtitle: `${result.duplicateCount} duplicate${result.duplicateCount > 1 ? "s" : ""}${invalidNote} skipped`,
+                type: "default",
+                icon: "info",
+                duration: 2600
+              });
+            } else {
+              showToast({
+                title: "Nothing to import",
+                subtitle: "The selected collection file is empty",
                 type: "default",
                 icon: "info",
                 duration: 2600

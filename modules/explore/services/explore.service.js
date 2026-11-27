@@ -4,6 +4,7 @@ import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services
 import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.3";
 
 const CACHE_KEY = "lotus_explore_cache_v34";
+const MIGRATION_KEY = "lotus_cache_migrated_v34";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 
 export class ExploreService {
@@ -14,14 +15,17 @@ export class ExploreService {
     this.ideasMemoryCache = null;
     this.ideasMemoryTimestamp = 0;
     try {
-      for (let i = 1; i <= 33; i++) {
-        localStorage.removeItem(`lotus_explore_cache_v${i}`);
-        if (i <= 31) {
-          localStorage.removeItem(`lotus_ideas_cache_v${i}`);
+      if (!localStorage.getItem(MIGRATION_KEY)) {
+        for (let i = 1; i <= 33; i++) {
+          localStorage.removeItem(`lotus_explore_cache_v${i}`);
+          if (i <= 31) {
+            localStorage.removeItem(`lotus_ideas_cache_v${i}`);
+          }
         }
+        localStorage.removeItem("lotus_explore_cache");
+        localStorage.removeItem("lotus_ideas_for_you_cache");
+        localStorage.setItem(MIGRATION_KEY, "1");
       }
-      localStorage.removeItem("lotus_explore_cache");
-      localStorage.removeItem("lotus_ideas_for_you_cache");
     } catch {}
   }
 
@@ -126,20 +130,6 @@ export class ExploreService {
     }
   }
 
-  async getFeaturedBoards(forceRefresh = false) {
-    const data = await this.getExploreData(forceRefresh);
-    return data.boards || [];
-  }
-
-  async getPopularSections(forceRefresh = false) {
-    const data = await this.getExploreData(forceRefresh);
-    return data.popularSections || [];
-  }
-
-  notifyPinSaved() {
-    StorageUtils.notifyTasteDirty();
-  }
-
   needsIdeasRefresh() {
     if (!this.ideasMemoryCache) return true;
     try {
@@ -197,28 +187,6 @@ export class ExploreService {
   async buildIdeasForYouPayload(preloadedExploreData = null) {
     const exploreData = preloadedExploreData || (await this.getExploreData());
     const savedPins = StorageUtils.getSavedPins();
-    const recentSearches = StorageUtils.getRecentSearches();
-
-    const tagOccurrences = new Map();
-    savedPins.forEach((p) => {
-      if (p.title) {
-        const titleTag = p.title.trim().toLowerCase().replace(/\s+/g, "_");
-        if (isCharacterTag(titleTag)) {
-          tagOccurrences.set(titleTag, (tagOccurrences.get(titleTag) || 0) + 2);
-        }
-      }
-      if (Array.isArray(p.tags)) {
-        p.tags.forEach((t) => {
-          const raw = typeof t === "string" ? t : t.query || t.label;
-          if (!raw) return;
-          const clean = raw.trim().toLowerCase();
-          if (isCharacterTag(clean)) {
-            tagOccurrences.set(clean, (tagOccurrences.get(clean) || 0) + 1);
-          }
-        });
-      }
-    });
-
     const userTasteTags = StorageUtils.getUserTasteTags();
 
     const selectedTopics = [];
