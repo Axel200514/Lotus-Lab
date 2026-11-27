@@ -13,12 +13,15 @@ export class ModalComponent {
     this.isOpen = false;
     this.savedScrollY = 0;
     this.previousHash = "";
-    this.seenPinIds = new Set();
     this.renderedRelatedIds = new Set();
     this.renderedRelatedHashes = new Set();
     this.spinnerSafetyTimer = null;
     this.relatedCache = new Map();
     this.pinStack = [];
+    this.pushedHistoryDepth = 0;
+    this.isForceClosing = false;
+    this.boundKeydownHandler = null;
+    this.boundPopstateHandler = null;
     this.relatedAbortController = null;
     this.relatedSeq = 0;
     this.relatedPage = 1;
@@ -60,7 +63,6 @@ export class ModalComponent {
     this.relatedCardTemplate = document.getElementById("modal-related-card-template");
     this.imgSpinner = document.getElementById("modal-img-spinner");
     this.modalRenderSeq = 0;
-    window._modal = this;
 
     this.bindEvents();
     this.initSentinelObserver();
@@ -110,6 +112,18 @@ export class ModalComponent {
       this.sentinelObserver.disconnect();
       this.sentinelObserver = null;
     }
+    if (this.boundKeydownHandler) {
+      if (typeof window.removeEventListener === "function") {
+        window.removeEventListener("keydown", this.boundKeydownHandler);
+      }
+      this.boundKeydownHandler = null;
+    }
+    if (this.boundPopstateHandler) {
+      if (typeof window.removeEventListener === "function") {
+        window.removeEventListener("popstate", this.boundPopstateHandler);
+      }
+      this.boundPopstateHandler = null;
+    }
     if (typeof this.unsubscribeNetwork === "function") {
       this.unsubscribeNetwork();
       this.unsubscribeNetwork = null;
@@ -124,14 +138,23 @@ export class ModalComponent {
       }
     });
 
-    window.addEventListener("keydown", (e) => {
+    this.boundKeydownHandler = (e) => {
       if (e.key === "Escape" && this.isOpen) {
         this.close();
       }
-    });
+    };
+    window.addEventListener("keydown", this.boundKeydownHandler);
 
-    window.addEventListener("popstate", () => {
+    this.boundPopstateHandler = () => {
       if (!this.isOpen) return;
+      if (this.isForceClosing) {
+        this.isForceClosing = false;
+        this.pushedHistoryDepth = 0;
+        this.pinStack = [];
+        this.closeInternal();
+        return;
+      }
+      this.pushedHistoryDepth = Math.max(0, this.pushedHistoryDepth - 1);
       if (this.pinStack.length > 1) {
         this.pinStack.pop();
         const prevEntry = this.pinStack[this.pinStack.length - 1];
@@ -142,7 +165,8 @@ export class ModalComponent {
         this.pinStack = [];
         this.closeInternal();
       }
-    });
+    };
+    window.addEventListener("popstate", this.boundPopstateHandler);
 
     if (this.scrollCue) {
       this.scrollCue.addEventListener("click", () => {
@@ -353,6 +377,8 @@ export class ModalComponent {
     if (!this.isOpen) {
       this.savedScrollY = window.scrollY;
       this.previousHash = window.location.hash;
+      this.pushedHistoryDepth = 0;
+      this.isForceClosing = false;
     }
 
     if (pushToStack) {
@@ -363,9 +389,11 @@ export class ModalComponent {
         }
       }
       this.pinStack.push({ pin, scrollY: 0 });
+      this.pushedHistoryDepth += 1;
       history.pushState({ modalOpen: true, pinId: pin.id }, "", `#pin=${encodeURIComponent(pin.id)}`);
     } else {
       this.pinStack = [{ pin, scrollY: 0 }];
+      this.pushedHistoryDepth = 0;
     }
 
     if (!this.isOpen) {
@@ -380,11 +408,6 @@ export class ModalComponent {
   renderPin(pin, isSaved = false, restoreScrollTop = null) {
     if (!pin) return;
     this.activePin = pin;
-    this.seenPinIds.add(pin.id);
-    if (this.seenPinIds.size > 50) {
-      const arr = Array.from(this.seenPinIds).slice(-25);
-      this.seenPinIds = new Set(arr);
-    }
     StorageUtils.recordViewedPin(pin);
 
     if (this.imgSpinner) {
@@ -408,12 +431,6 @@ export class ModalComponent {
     const thumbCandidate = pin.thumbnailUrl
       || deriveSafebooruThumbnailUrl(sampleCandidate || pin.fullUrl)
       || "";
-
-    const primarySources = config.isDataSaver
-      ? [thumbCandidate, sampleCandidate, pin.previewUrl, pin.fullUrl].filter(Boolean)
-      : [pin.previewUrl, pin.sampleUrl, thumbCandidate, pin.fullUrl].filter(Boolean);
-    const uniqueSources = [...new Set(primarySources)];
-    let sourceIdx = 0;
 
     this.img.referrerPolicy = "no-referrer";
     this.img.alt = pin.title;
@@ -493,6 +510,12 @@ export class ModalComponent {
       }
       startSampleFromThumb();
     } else {
+      const primarySources = config.isDataSaver
+        ? [thumbCandidate, sampleCandidate, pin.previewUrl, pin.fullUrl].filter(Boolean)
+        : [pin.previewUrl, pin.sampleUrl, thumbCandidate, pin.fullUrl].filter(Boolean);
+      const uniqueSources = [...new Set(primarySources)];
+      let sourceIdx = 0;
+
       this.img.onload = () => {
         if (this.modalRenderSeq !== renderSeq) return;
         hideSpinner();
@@ -536,7 +559,8 @@ export class ModalComponent {
     }
 
     this.dimensions.textContent = `${pin.width} × ${pin.height}`;
-    this.idEl.textContent = `#${pin.id.slice(0, 8)}`;
+    const displayId = String(pin.id || "").replace(/^sb_/, "");
+    this.idEl.textContent = `#${displayId || pin.id}`;
 
     if (pin.source && /^https?:\/\//i.test(pin.source)) {
       this.sourceLink.href = pin.source;
@@ -705,6 +729,7 @@ export class ModalComponent {
 
       let baseLoadStartedAt = 0;
       let isBaseLoaded = false;
+      let baseMeasured = false;
       let isIntersecting = false;
       let isQueued = false;
       let isUpgrading = false;
@@ -796,7 +821,8 @@ export class ModalComponent {
 
       const onImageLoaded = (fromSyncCache = false) => {
         isBaseLoaded = true;
-        if (!fromSyncCache) {
+        if (!fromSyncCache && !isUpgraded && !baseMeasured) {
+          baseMeasured = true;
           NetworkService.measureAndRecordImageLoad(
             img.currentSrc || img.src || "",
             baseLoadStartedAt,
@@ -908,7 +934,6 @@ export class ModalComponent {
             const url = p.previewUrl || p.sampleUrl || p.image || "";
             const m = url.match(/([a-f0-9]{32})/i);
             if (m) this.renderedRelatedHashes.add(m[1].toLowerCase());
-            this.seenPinIds.add(p.id);
           });
           if (this.relatedContainer) {
             this.relatedContainer.classList.remove("d-none");
@@ -980,13 +1005,6 @@ export class ModalComponent {
         return;
       }
 
-      if (this.relatedContainer) {
-        this.relatedContainer.classList.remove("d-none");
-      }
-      if (this.scrollCue) {
-        this.scrollCue.classList.remove("hide");
-      }
-
       const extractHash = (relPin) => {
         if (!relPin) return "";
         if (relPin.artworkKey && !relPin.artworkKey.startsWith("sb_")) return relPin.artworkKey.toLowerCase();
@@ -1007,7 +1025,6 @@ export class ModalComponent {
         if (hash && this.renderedRelatedHashes.has(hash)) return false;
         this.renderedRelatedIds.add(relPin.id);
         if (hash) this.renderedRelatedHashes.add(hash);
-        this.seenPinIds.add(relPin.id);
         return true;
       });
 
@@ -1026,9 +1043,24 @@ export class ModalComponent {
             entry.hasMore = false;
           }
         }
+        if (this.renderedRelatedPins.length === 0) {
+          if (this.relatedContainer) {
+            this.relatedContainer.classList.add("d-none");
+          }
+          if (this.scrollCue) {
+            this.scrollCue.classList.add("hide");
+          }
+        }
         return;
       }
       this.emptyRelatedRetries = 0;
+
+      if (this.relatedContainer) {
+        this.relatedContainer.classList.remove("d-none");
+      }
+      if (this.scrollCue) {
+        this.scrollCue.classList.remove("hide");
+      }
 
       let entry = this.relatedCache.get(pin.id);
       if (!entry) {
@@ -1091,8 +1123,15 @@ export class ModalComponent {
 
   close() {
     if (!this.isOpen) return;
-    if (history.state && history.state.modalOpen && !history.state.isDirect) {
-      history.back();
+    if (this.pushedHistoryDepth > 0 && history.state && history.state.modalOpen && !history.state.isDirect) {
+      const steps = this.pushedHistoryDepth;
+      this.isForceClosing = true;
+      this.pushedHistoryDepth = 0;
+      if (steps > 1 && typeof history.go === "function") {
+        history.go(-steps);
+      } else {
+        history.back();
+      }
     } else {
       this.closeInternal();
     }
@@ -1100,6 +1139,8 @@ export class ModalComponent {
 
   closeInternal() {
     this.isOpen = false;
+    this.isForceClosing = false;
+    this.pushedHistoryDepth = 0;
     this.backdrop.classList.remove("open");
     document.body.classList.remove("modal-open");
     this.activePin = null;
@@ -1110,7 +1151,6 @@ export class ModalComponent {
       this.relatedAbortController = null;
     }
     this.relatedSeq = 0;
-    this.seenPinIds.clear();
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;
@@ -1136,6 +1176,8 @@ export class ModalComponent {
 
   closeForNavigation() {
     this.isOpen = false;
+    this.isForceClosing = false;
+    this.pushedHistoryDepth = 0;
     if (this.backdrop) {
       this.backdrop.classList.remove("open");
     }
@@ -1148,7 +1190,6 @@ export class ModalComponent {
       this.relatedAbortController = null;
     }
     this.relatedSeq = 0;
-    this.seenPinIds.clear();
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;

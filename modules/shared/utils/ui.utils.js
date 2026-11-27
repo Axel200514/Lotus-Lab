@@ -1,3 +1,6 @@
+let toastDismissTimer = null;
+let toastHideTimer = null;
+
 export function showToast(options, customDuration, customType) {
   let opts = {};
   if (typeof options === "string") {
@@ -16,6 +19,15 @@ export function showToast(options, customDuration, customType) {
       type: options.type || "default",
       icon: options.icon || (options.type === "success" ? "sparkle" : "default")
     };
+  }
+
+  if (toastDismissTimer) {
+    clearTimeout(toastDismissTimer);
+    toastDismissTimer = null;
+  }
+  if (toastHideTimer) {
+    clearTimeout(toastHideTimer);
+    toastHideTimer = null;
   }
 
   let toast = document.getElementById("toast-notification");
@@ -108,6 +120,7 @@ export function showToast(options, customDuration, customType) {
   closeBtn.className = "toast-close-btn";
   closeBtn.textContent = "×";
   closeBtn.title = "Dismiss";
+  closeBtn.setAttribute("aria-label", "Dismiss notification");
   inner.appendChild(closeBtn);
 
   toast.appendChild(inner);
@@ -125,13 +138,45 @@ export function showToast(options, customDuration, customType) {
   toast.classList.remove("d-none");
   toast.classList.add("show");
 
+  let remainingMs = opts.duration;
+  let startedAt = Date.now();
+
   const dismiss = () => {
-    if (window._toastTimeout) {
-      clearTimeout(window._toastTimeout);
-      window._toastTimeout = null;
+    if (toastDismissTimer) {
+      clearTimeout(toastDismissTimer);
+      toastDismissTimer = null;
+    }
+    if (toastHideTimer) {
+      clearTimeout(toastHideTimer);
+      toastHideTimer = null;
     }
     toast.classList.remove("show");
-    setTimeout(() => toast.classList.add("d-none"), 220);
+    toastHideTimer = setTimeout(() => {
+      toastHideTimer = null;
+      toast.classList.add("d-none");
+    }, 220);
+  };
+
+  const scheduleDismiss = (delay) => {
+    if (toastDismissTimer) {
+      clearTimeout(toastDismissTimer);
+    }
+    startedAt = Date.now();
+    toastDismissTimer = setTimeout(() => dismiss(), Math.max(50, delay));
+  };
+
+  toast.onmouseenter = () => {
+    if (toastDismissTimer) {
+      clearTimeout(toastDismissTimer);
+      toastDismissTimer = null;
+      remainingMs = Math.max(150, remainingMs - (Date.now() - startedAt));
+    }
+  };
+
+  toast.onmouseleave = () => {
+    if (toast.classList.contains("show")) {
+      scheduleDismiss(remainingMs);
+    }
   };
 
   closeBtn.onclick = (e) => {
@@ -141,10 +186,7 @@ export function showToast(options, customDuration, customType) {
 
   toast.onclick = () => dismiss();
 
-  if (window._toastTimeout) {
-    clearTimeout(window._toastTimeout);
-  }
-  window._toastTimeout = setTimeout(() => dismiss(), opts.duration);
+  scheduleDismiss(remainingMs);
 }
 
 export async function copyToClipboard(text) {
