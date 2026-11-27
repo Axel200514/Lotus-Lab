@@ -28,6 +28,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const initialActive = document.querySelector(".legal-tab-btn.active") || tabs[0];
   if (initialActive) {
     updateIndicator(initialActive);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        const currentActive = document.querySelector(".legal-tab-btn.active");
+        if (currentActive) updateIndicator(currentActive);
+      });
+    }
   }
 
   const yearEl = document.getElementById("legal-copyright-year");
@@ -61,7 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const navContainer = document.querySelector(".legal-segmented-container");
       const offsetPadding = (header?.offsetHeight || 0) + (navContainer?.offsetHeight || 0) + 16;
       const elementPosition = targetEl.getBoundingClientRect().top;
-      const offsetPosition = elementPosition + window.pageYOffset - offsetPadding;
+      const offsetPosition = elementPosition + window.scrollY - offsetPadding;
 
       window.scrollTo({
         top: Math.max(0, offsetPosition),
@@ -78,7 +84,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isManualScroll || sections.length === 0) return;
 
     const viewportHeight = window.innerHeight;
-    const scrollY = window.pageYOffset || document.documentElement.scrollTop;
+    const scrollY = window.scrollY || document.documentElement.scrollTop;
     const docHeight = document.documentElement.scrollHeight;
 
     const lastSection = sections[sections.length - 1];

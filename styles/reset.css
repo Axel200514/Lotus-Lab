@@ -42,13 +42,17 @@ button {
   user-select: none;
 }
 
-button:focus,
-button:focus-visible,
-a:focus,
-a:focus-visible,
-input:focus,
-input:focus-visible {
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+input:focus:not(:focus-visible) {
   outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid rgba(236, 72, 153, 0.78);
+  outline-offset: 2px;
 }
 
 a {

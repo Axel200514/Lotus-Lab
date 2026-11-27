@@ -265,17 +265,6 @@ body.legal-page::-webkit-scrollbar {
   line-height: 1.55;
 }
 
-.legal-inline-link {
-  color: var(--brand-lotus);
-  text-decoration: none;
-  font-weight: 600;
-  transition: opacity var(--transition-fast);
-}
-
-.legal-inline-link:hover {
-  text-decoration: underline;
-}
-
 .legal-footer {
   margin-top: 16px;
   padding: 36px 32px;

@@ -2,48 +2,12 @@
   display: none !important;
 }
 
-.d-flex {
-  display: flex !important;
-}
-
-.flex-col {
-  flex-direction: column !important;
-}
-
-.align-center {
-  align-items: center !important;
-}
-
-.justify-center {
-  justify-content: center !important;
-}
-
-.justify-between {
-  justify-content: space-between !important;
-}
-
 .w-full {
   width: 100% !important;
 }
 
-.text-center {
-  text-align: center !important;
-}
-
 .text-muted {
   color: var(--text-muted) !important;
-}
-
-.text-secondary {
-  color: var(--text-secondary) !important;
-}
-
-.text-brand {
-  color: var(--brand-lotus) !important;
-}
-
-.mt-4 {
-  margin-top: 16px !important;
 }
 
 .visually-hidden {
@@ -96,16 +60,12 @@ select,
 textarea,
 [role="button"],
 .pin-card,
-.btn,
 .modal-action-btn,
 .modal-tag-chip,
 .category-chip,
-.navbar-tab,
-.explore-board-card,
-.explore-popular-card,
-.modal-related-card,
-.modal-load-more-btn {
+.board-card,
+.popular-thumb-wrapper,
+.modal-related-card {
   -webkit-tap-highlight-color: transparent !important;
-  outline: none !important;
   -webkit-touch-callout: none;
 }
