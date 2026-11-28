@@ -50,21 +50,4 @@ export class HttpService {
       }
     }
   }
-
-  async request(url, options = {}) {
-    const response = await HttpService.fetchWithTimeout(url, options);
-    if (!response.ok) {
-      throw new Error(`HTTP error: ${response.status}`);
-    }
-    return await response.json();
-  }
-
-  get(url, params = {}, options = {}) {
-    const query = new URLSearchParams(params).toString();
-    const fullUrl = query ? `${url}?${query}` : url;
-    return this.request(fullUrl, {
-      method: "GET",
-      ...options
-    });
-  }
 }
