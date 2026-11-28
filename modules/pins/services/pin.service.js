@@ -55,6 +55,17 @@ export class PinService {
     }
   }
 
+  clearTopicCache(topic) {
+    const cleanTopic = (topic || "").trim().toLowerCase();
+    if (!cleanTopic || !this.cache) return;
+    const prefix = `topic_${cleanTopic}_`;
+    for (const key of Array.from(this.cache.keys())) {
+      if (key.startsWith(prefix)) {
+        this.cache.delete(key);
+      }
+    }
+  }
+
   markTagExhausted(cleanTag, maxPage) {
     if (!cleanTag || typeof maxPage !== "number" || maxPage < 0) return;
     const prev = this.exhaustedTagPages.get(cleanTag);
@@ -92,13 +103,13 @@ export class PinService {
 
   normalizeQuery(q) {
     const deCamel = (q || "")
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([a-z0-9])([A-Z][a-z])/g, "$1 $2")
       .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
       .trim();
     const clean = deCamel.toLowerCase();
     if (!clean) return "";
 
-    const xFixed = clean.replace(/([a-z0-9]+)\s*x\s*([a-z0-9]+)/gi, (m, g1, g2) => `${g1}_x_${g2}`);
+    const xFixed = clean.replace(/\b([a-z0-9]+)\s+x\s+([a-z0-9]+)\b/gi, (m, g1, g2) => `${g1}_x_${g2}`);
     if (xFixed !== clean) {
       return xFixed.replace(/[\s-]+/g, "_");
     }
@@ -237,7 +248,7 @@ export class PinService {
       }
     }
 
-    const xFixed = clean.replace(/([a-z0-9]+)\s*x\s*([a-z0-9]+)/gi, (m, g1, g2) => `${g1}_x_${g2}`);
+    const xFixed = clean.replace(/\b([a-z0-9]+)\s+x\s+([a-z0-9]+)\b/gi, (m, g1, g2) => `${g1}_x_${g2}`);
     if (xFixed !== clean) {
       candidates.add(xFixed);
       candidates.add(xFixed.replace(/[\s-]+/g, "_"));
@@ -347,7 +358,7 @@ export class PinService {
 
   async getPinById(pinId) {
     const cleanId = String(pinId || "").replace(/^sb_/, "").trim();
-    if (!cleanId) return null;
+    if (!/^\d+$/.test(cleanId)) return null;
 
     const cacheKey = `pin_${cleanId}`;
     const cachedPin = this.getCache(cacheKey);
@@ -357,7 +368,24 @@ export class PinService {
 
     const data = await this.executeSafebooruFetch(`id:${cleanId}`, 1, 1, 2);
     if (Array.isArray(data) && data.length > 0) {
-      const pin = PinModel.fromSafebooru(data[0]);
+      const raw = data[0];
+      const hasValidMedia = Boolean(
+        raw &&
+        raw.image !== null &&
+        raw.directory !== null &&
+        (
+          (typeof raw.image === "string" && raw.image.trim().length > 0) ||
+          (typeof raw.file_url === "string" && /^https?:\/\/.+\.[a-z0-9]{2,5}(?:[?#].*)?$/i.test(raw.file_url.trim())) ||
+          (typeof raw.sample_url === "string" && /^https?:\/\/.+\.[a-z0-9]{2,5}(?:[?#].*)?$/i.test(raw.sample_url.trim()))
+        )
+      );
+      if (!hasValidMedia) {
+        return null;
+      }
+      const pin = PinModel.fromSafebooru(raw);
+      if (!pin.previewUrl || /\/images\/\/?$/i.test(pin.previewUrl)) {
+        return null;
+      }
       this.setCache(cacheKey, pin);
       return pin;
     }
@@ -499,12 +527,42 @@ export class PinService {
     return result;
   }
 
+  isMalformedOrGibberishQuery(raw) {
+    if (!raw || typeof raw !== "string") return true;
+    const trimmed = raw.trim();
+    if (!trimmed) return true;
+    if (/%[0-9a-f]{2}/i.test(trimmed)) {
+      try {
+        decodeURIComponent(trimmed);
+      } catch {
+        return true;
+      }
+    }
+    if (!/[a-z0-9\u3040-\u30ff\u4e00-\u9faf]/i.test(trimmed)) {
+      return true;
+    }
+    return false;
+  }
+
+  shouldSkipTranslationFallback(raw) {
+    const clean = (raw || "").trim();
+    if (!clean || clean.length < 2) return true;
+    if (/%[0-9a-f]{2}/i.test(clean)) return true;
+    if (/([a-z])\1{3,}/i.test(clean)) return true;
+    if (/[a-z].*\d{4,}|\d{4,}.*[a-z]/i.test(clean)) return true;
+    return false;
+  }
+
   async fetchSafebooru(query, page, limit, signal = null) {
     const originalRaw = (query || "").trim().toLowerCase();
     let raw = originalRaw;
     if (!originalRaw) {
       const data = await this.executeSafebooruFetch("", page, limit, 2, signal);
       return data.map((item) => PinModel.fromSafebooru(item));
+    }
+
+    if (this.isMalformedOrGibberishQuery(originalRaw)) {
+      return [];
     }
 
     const cacheResolvedTag = (resolved) => {
@@ -533,19 +591,31 @@ export class PinService {
       return data.map((item) => PinModel.fromSafebooru(item));
     }
 
+    const attemptedTags = new Set();
+    let remainingBudget = 8;
+
+    const tryFetchTag = async (tag, targetPage = page, targetLimit = limit, retries = 1) => {
+      if (signal && signal.aborted) return [];
+      const clean = (tag || "").trim().toLowerCase();
+      if (!clean || attemptedTags.has(clean) || remainingBudget <= 0) return [];
+      attemptedTags.add(clean);
+      remainingBudget -= 1;
+      return this.executeSafebooruFetch(clean, targetPage, targetLimit, retries, signal);
+    };
+
     let fallbackBatch = null;
     const normalized = this.normalizeQuery(query);
     if (normalized && normalized !== originalRaw) {
       if (this.tagResolutionCache.has(normalized)) {
         const cachedTag = this.tagResolutionCache.get(normalized);
-        const data = await this.executeSafebooruFetch(cachedTag, page, limit, 2, signal);
+        const data = await tryFetchTag(cachedTag, page, limit, 2);
         if (data.length > 0) {
           cacheResolvedTag(cachedTag);
           return data.map((item) => PinModel.fromSafebooru(item));
         }
       }
 
-      const normData = await this.executeSafebooruFetch(normalized, page, limit, 2, signal);
+      const normData = await tryFetchTag(normalized, page, limit, 2);
       if (normData.length >= 16) {
         cacheResolvedTag(normalized);
         return normData.map((item) => PinModel.fromSafebooru(item));
@@ -570,7 +640,7 @@ export class PinService {
     const uniqueCandidates = Array.from(new Set(directCandidates.filter(Boolean)));
     if (uniqueCandidates.length > 0) {
       const primaryTag = uniqueCandidates[0];
-      const primaryData = await this.executeSafebooruFetch(primaryTag, page, limit, 2, signal);
+      const primaryData = await tryFetchTag(primaryTag, page, limit, 2);
       if (signal && signal.aborted) return [];
 
       if (primaryData.length >= limit) {
@@ -591,27 +661,20 @@ export class PinService {
       }
 
       const extraVariants = uniqueCandidates.slice(1, 3);
-      if (extraVariants.length > 0) {
-        const batchResults = await Promise.allSettled(
-          extraVariants.map((candidateTag) => this.executeSafebooruFetch(candidateTag, page, limit, 2, signal))
-        );
+      for (const candidateTag of extraVariants) {
         if (signal && signal.aborted) return [];
-
-        batchResults.forEach((res, idx) => {
-          if (res.status === "fulfilled" && Array.isArray(res.value)) {
-            const candidateTag = extraVariants[idx];
-            if (res.value.length > bestCount) {
-              bestCount = res.value.length;
-              bestTag = candidateTag;
-            }
-            for (const item of res.value) {
-              if (item && item.id && !seenIds.has(item.id)) {
-                seenIds.add(item.id);
-                mergedItems.push(item);
-              }
-            }
+        if (mergedItems.length >= limit || remainingBudget <= 0) break;
+        const candidateData = await tryFetchTag(candidateTag, page, limit, 1);
+        if (candidateData.length > bestCount) {
+          bestCount = candidateData.length;
+          bestTag = candidateTag;
+        }
+        for (const item of candidateData) {
+          if (item && item.id && !seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            mergedItems.push(item);
           }
-        });
+        }
       }
 
       if (mergedItems.length > 0) {
@@ -619,8 +682,9 @@ export class PinService {
         return mergedItems.slice(0, limit).map((item) => PinModel.fromSafebooru(item));
       }
 
-      for (const directTag of uniqueCandidates.slice(3, 6)) {
-        const data = await this.executeSafebooruFetch(directTag, page, limit, 1, signal);
+      for (const directTag of uniqueCandidates.slice(3, 5)) {
+        if (remainingBudget <= 0) break;
+        const data = await tryFetchTag(directTag, page, limit, 1);
         if (signal && signal.aborted) return [];
         if (data.length > 0) {
           cacheResolvedTag(directTag);
@@ -629,15 +693,16 @@ export class PinService {
       }
     }
 
-    if (tokens.length > 0) {
-      for (const token of tokens.slice(0, 3)) {
+    if (tokens.length > 0 && remainingBudget > 0) {
+      for (const token of tokens.slice(0, 2)) {
+        if (remainingBudget <= 0) break;
         const wildTag = `${token}*`;
-        const wildData = await this.executeSafebooruFetch(wildTag, 1, 10, 1, signal);
+        const wildData = await tryFetchTag(wildTag, 1, 10, 1);
         if (signal && signal.aborted) return [];
         if (wildData.length > 0) {
           const altTag = this.findBestAlternativeTag(wildData, tokens, directCandidates[0]);
           if (altTag) {
-            const altData = await this.executeSafebooruFetch(altTag, page, limit, 1, signal);
+            const altData = await tryFetchTag(altTag, page, limit, 1);
             if (altData.length > 0) {
               cacheResolvedTag(altTag);
               return altData.map((item) => PinModel.fromSafebooru(item));
@@ -645,7 +710,7 @@ export class PinService {
           }
           const parenFranchise = this.extractParenFranchise(wildData);
           if (parenFranchise && tokens.some((t) => parenFranchise.toLowerCase().includes(t))) {
-            const pData = await this.executeSafebooruFetch(parenFranchise, page, limit, 1, signal);
+            const pData = await tryFetchTag(parenFranchise, page, limit, 1);
             if (pData.length > 0) {
               cacheResolvedTag(parenFranchise);
               return pData.map((item) => PinModel.fromSafebooru(item));
@@ -657,27 +722,33 @@ export class PinService {
 
     if (signal && signal.aborted) return [];
 
-    const romaji = await this.translateToRomaji(raw);
-    if (romaji && (!signal || !signal.aborted)) {
-      const romajiTag = romaji.replace(/\s+/g, "_");
-      const rData = await this.executeSafebooruFetch(romajiTag, page, limit, 1, signal);
-      if (rData.length > 0) {
-        cacheResolvedTag(romajiTag);
-        return rData.map((item) => PinModel.fromSafebooru(item));
+    const skipTranslations = this.shouldSkipTranslationFallback(raw);
+    if (!skipTranslations && remainingBudget > 0) {
+      const romaji = await this.translateToRomaji(raw);
+      if (romaji && (!signal || !signal.aborted)) {
+        const romajiTag = romaji.replace(/\s+/g, "_");
+        const rData = await tryFetchTag(romajiTag, page, limit, 1);
+        if (rData.length > 0) {
+          cacheResolvedTag(romajiTag);
+          return rData.map((item) => PinModel.fromSafebooru(item));
+        }
       }
     }
 
     if (signal && signal.aborted) return [];
 
-    const translated = translatedFromSpanish ? raw : await this.translateQuery(raw);
-    const candidates = this.buildTagCandidates(translated).slice(0, 6);
+    if (!skipTranslations && remainingBudget > 0) {
+      const translated = translatedFromSpanish ? raw : await this.translateQuery(raw);
+      const candidates = this.buildTagCandidates(translated).slice(0, 4);
 
-    for (const tag of candidates) {
-      if (signal && signal.aborted) return [];
-      const data = await this.executeSafebooruFetch(tag, page, limit, 1, signal);
-      if (data.length > 0) {
-        cacheResolvedTag(tag);
-        return data.map((item) => PinModel.fromSafebooru(item));
+      for (const tag of candidates) {
+        if (signal && signal.aborted) return [];
+        if (remainingBudget <= 0) break;
+        const data = await tryFetchTag(tag, page, limit, 1);
+        if (data.length > 0) {
+          cacheResolvedTag(tag);
+          return data.map((item) => PinModel.fromSafebooru(item));
+        }
       }
     }
 
