@@ -13,6 +13,7 @@ export class SavedListComponent {
     this.fileInput = document.getElementById("saved-import-input");
     this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.allSavedPins = [];
+    this.loadedOffset = 0;
     this.initActions();
   }
 
@@ -153,6 +154,7 @@ export class SavedListComponent {
     this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.pinListComponent.clear();
     this.allSavedPins = this.savedService.getSavedPins();
+    this.loadedOffset = 0;
     this.updateCount(this.allSavedPins.length);
 
     if (this.allSavedPins.length === 0) {
@@ -164,30 +166,39 @@ export class SavedListComponent {
     this.loaderComponent.hideEmpty();
     this.loaderComponent.hide();
     const initialBatch = this.allSavedPins.slice(0, this.pageSize);
+    this.loadedOffset = initialBatch.length;
     this.pinListComponent.renderPins(initialBatch);
   }
 
   loadMoreSavedPins() {
     const total = this.allSavedPins.length;
-    const currentCount = this.pinListComponent.renderedPins.length;
-    if (currentCount >= total) return;
+    if (this.loadedOffset >= total) return;
 
-    const nextBatch = this.allSavedPins.slice(currentCount, currentCount + this.pageSize);
+    const nextBatch = this.allSavedPins.slice(this.loadedOffset, this.loadedOffset + this.pageSize);
     if (nextBatch.length > 0) {
+      this.loadedOffset += nextBatch.length;
       this.pinListComponent.renderPins(nextBatch);
     }
   }
 
   removePin(pinId) {
     if (!pinId) return;
-    this.allSavedPins = this.allSavedPins.filter((p) => p.id !== pinId);
-    this.pinListComponent.removePin(pinId);
+    const removedIdx = this.allSavedPins.findIndex((p) => p.id === pinId);
+    if (removedIdx >= 0) {
+      this.allSavedPins.splice(removedIdx, 1);
+      if (removedIdx < this.loadedOffset) {
+        this.loadedOffset = Math.max(0, this.loadedOffset - 1);
+      }
+    }
+    this.pinListComponent.removePin(pinId, { reflow: true });
     this.updateCount(this.allSavedPins.length);
     if (this.pinListComponent.renderedPins.length === 0) {
       if (this.allSavedPins.length > 0) {
         const nextBatch = this.allSavedPins.slice(0, this.pageSize);
+        this.loadedOffset = nextBatch.length;
         this.pinListComponent.renderPins(nextBatch);
       } else {
+        this.loadedOffset = 0;
         this.renderSavedEmpty();
       }
     }

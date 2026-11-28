@@ -113,6 +113,7 @@ export class PinCardComponent {
     let sourceIndex = 0;
     let baseLoadStartedAt = 0;
     let isBaseLoaded = false;
+    let baseMeasured = false;
     let baseSettledNotified = false;
     let isIntersecting = false;
     let isQueued = false;
@@ -200,6 +201,7 @@ export class PinCardComponent {
         clearPendingRetryTimer();
         sourceIndex = 0;
         isBaseLoaded = false;
+        baseMeasured = false;
         isQueued = false;
         isUpgrading = false;
         isUpgraded = false;
@@ -218,7 +220,20 @@ export class PinCardComponent {
         removeRetryBtn();
         attachObserver();
         baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-        img.src = uniqueSources[0] || "";
+        const retrySrc = uniqueSources[0] || "";
+        if (retrySrc && img.getAttribute("src") === retrySrc) {
+          img.removeAttribute("src");
+          retryTimer = setTimeout(() => {
+            this.retryTimers.delete(retryTimer);
+            retryTimer = null;
+            if (img.isConnected) {
+              img.src = retrySrc;
+            }
+          }, 0);
+          this.retryTimers.add(retryTimer);
+        } else {
+          img.src = retrySrc;
+        }
       });
       mediaWrapper.appendChild(retryBtn);
     };
@@ -332,7 +347,10 @@ export class PinCardComponent {
 
     const onImageLoaded = (fromSyncCache = false) => {
       isBaseLoaded = true;
-      if (!fromSyncCache && sourceIndex === 0) {
+      if (fromSyncCache) {
+        baseMeasured = true;
+      } else if (sourceIndex === 0 && !baseMeasured) {
+        baseMeasured = true;
         NetworkService.measureAndRecordImageLoad(
           img.currentSrc || img.src || "",
           baseLoadStartedAt,

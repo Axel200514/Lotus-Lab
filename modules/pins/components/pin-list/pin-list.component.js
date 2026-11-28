@@ -9,6 +9,7 @@ export class PinListComponent {
     this.template = template;
     this.savedService = savedService;
     this.callbacks = callbacks;
+    this.deduplicateByArtworkKey = callbacks.deduplicateByArtworkKey !== false;
     this.cardComponent = new PinCardComponent(this.template);
     this.columns = [];
     this.columnHeights = [];
@@ -81,35 +82,7 @@ export class PinListComponent {
     }
   }
 
-  removePin(pinId) {
-    if (!pinId) return;
-    const targetPin = this.renderedPins.find((p) => p.id === pinId);
-    this.renderedPins = this.renderedPins.filter((p) => p.id !== pinId);
-    const escapedId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
-      ? CSS.escape(String(pinId))
-      : String(pinId).replace(/["\\]/g, "\\$&");
-    const card = this.container.querySelector(`.pin-card[data-id="${escapedId}"]`);
-    if (card) {
-      const colIdx = this.columns.indexOf(card.parentElement);
-      if (colIdx >= 0 && targetPin) {
-        const ratio = targetPin.height && targetPin.width ? targetPin.height / targetPin.width : 1.33;
-        this.columnHeights[colIdx] = Math.max(0, (this.columnHeights[colIdx] || 0) - ratio);
-      }
-      if (typeof card._cleanupPinCard === "function") {
-        card._cleanupPinCard();
-      }
-      card.remove();
-    }
-  }
-
-  handleResize() {
-    const needed = this.getOptimalColumnCount();
-    if (needed === this.columns.length) return;
-    if (this.renderedPins.length === 0) {
-      this.initColumns();
-      return;
-    }
-
+  reflowColumns() {
     const existingCards = new Map();
     for (const col of this.columns) {
       const children = Array.from(col.children || []);
@@ -150,6 +123,44 @@ export class PinListComponent {
       this.renderedPins = this.renderedPins.filter((p) => p && existingIds.has(p.id));
       this.renderPins(missingPins, { trackFeedSeen: false });
     }
+  }
+
+  removePin(pinId, options = {}) {
+    if (!pinId) return;
+    const targetPin = this.renderedPins.find((p) => p.id === pinId);
+    this.renderedPins = this.renderedPins.filter((p) => p.id !== pinId);
+    const escapedId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+      ? CSS.escape(String(pinId))
+      : String(pinId).replace(/["\\]/g, "\\$&");
+    const card = this.container.querySelector(`.pin-card[data-id="${escapedId}"]`);
+    if (card) {
+      const colIdx = this.columns.indexOf(card.parentElement);
+      if (colIdx >= 0 && targetPin) {
+        const ratio = targetPin.height && targetPin.width ? targetPin.height / targetPin.width : 1.33;
+        this.columnHeights[colIdx] = Math.max(0, (this.columnHeights[colIdx] || 0) - ratio);
+      }
+      if (typeof card._cleanupPinCard === "function") {
+        card._cleanupPinCard();
+      }
+      card.remove();
+      if (options.reflow && this.renderedPins.length > 0) {
+        this.reflowColumns();
+      }
+    }
+  }
+
+  handleResize() {
+    const needed = this.getOptimalColumnCount();
+    if (needed === this.columns.length) return;
+    if (this.renderedPins.length === 0) {
+      if (this.container && typeof this.container.querySelector === "function" && this.container.querySelector(".empty-state")) {
+        return;
+      }
+      this.initColumns();
+      return;
+    }
+
+    this.reflowColumns();
   }
 
   renderPins(pins = [], options = {}) {
@@ -193,7 +204,13 @@ export class PinListComponent {
 
     pins.forEach((pin) => {
       if (!pin || !pin.id) return;
-      if (this.renderedPins.some((p) => p.id === pin.id || (p.artworkKey && p.artworkKey === pin.artworkKey))) return;
+      if (
+        this.renderedPins.some(
+          (p) => p.id === pin.id || (this.deduplicateByArtworkKey && p.artworkKey && p.artworkKey === pin.artworkKey)
+        )
+      ) {
+        return;
+      }
 
       this.renderedPins.push(pin);
       const isPriority = isInitialBatch && renderedInBatch < priorityLimit;
