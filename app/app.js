@@ -13,6 +13,7 @@ import { ExploreMainComponent } from "../modules/explore/components/explore-main
 import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.3";
 import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.3";
 import { NetworkService } from "../modules/core/services/network.service.js?v=6.3";
+import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.3";
 
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";
@@ -66,6 +67,8 @@ class LotusApp {
     this.isLoading = false;
     this.hasMore = true;
     this.fetchSeq = 0;
+    this.exploreRenderSeq = 0;
+    this.pinModalRequestSeq = 0;
     this.hasRenderedExplore = false;
     this.waitingForVisualGate = false;
     this.lastFetchCompletedAt = 0;
@@ -200,13 +203,7 @@ class LotusApp {
     let homeTapTimer = null;
 
     this.navbar = new NavbarComponent((route) => {
-      if (this.modal && this.modal.isOpen) {
-        if (typeof this.modal.closeForNavigation === "function") {
-          this.modal.closeForNavigation();
-        } else {
-          this.modal.close();
-        }
-      }
+      this.closeModalIfOpen();
 
       if (route === APP_ROUTES.home || route === "") {
         const isAlreadyOnHome = (this.currentMode === "feed" || !this.currentMode) && (!window.location.hash || window.location.hash === "#" || window.location.hash === `#${APP_ROUTES.home}` || window.location.hash === "#/");
@@ -300,7 +297,16 @@ class LotusApp {
         }
       }, 180);
     });
-    window._app = this;
+  }
+
+  closeModalIfOpen() {
+    if (this.modal && this.modal.isOpen) {
+      if (typeof this.modal.closeForNavigation === "function") {
+        this.modal.closeForNavigation();
+      } else {
+        this.modal.close();
+      }
+    }
   }
 
   cancelActivePinFetch() {
@@ -322,11 +328,7 @@ class LotusApp {
     this.router = new AppRouter({
       [APP_ROUTES.home]: () => this.showFeedView(),
       [APP_ROUTES.explore]: () => this.showExploreView(),
-      explore: () => this.showExploreView(),
-      explorar: () => this.showExploreView(),
       [APP_ROUTES.saved]: () => this.showSavedView(),
-      saved: () => this.showSavedView(),
-      guardados: () => this.showSavedView(),
       exploreTopic: (topic, title) => this.showExploreTopicView(topic, title),
       homeTopic: (topic) => this.showHomeTopicView(topic),
       search: (query) => this.showSearchView(query),
@@ -360,6 +362,8 @@ class LotusApp {
       this.showFeedView();
     }
 
+    const requestSeq = ++this.pinModalRequestSeq;
+
     const existing = this.pinList.renderedPins.find((p) => p.id === pinId)
       || (this.savedPinList && this.savedPinList.renderedPins.find((p) => p.id === pinId))
       || this.savedService.getSavedPins().find((p) => p.id === pinId);
@@ -373,12 +377,26 @@ class LotusApp {
 
     try {
       const pin = await this.pinService.getPinById(pinId);
+      if (requestSeq !== this.pinModalRequestSeq) return;
       if (pin) {
         const isSaved = this.savedService.isSaved(pin.id);
         history.replaceState({ modalOpen: true, pinId: pin.id, isDirect: true }, document.title, window.location.href);
         this.modal.open(pin, isSaved, false);
+        return;
       }
-    } catch {}
+    } catch {
+      if (requestSeq !== this.pinModalRequestSeq) return;
+    }
+
+    if (window.location.hash.startsWith("#pin=")) {
+      history.replaceState(null, document.title, window.location.pathname + window.location.search);
+    }
+    showToast({
+      title: "Pin not found",
+      subtitle: "Could not load the requested illustration",
+      type: "default",
+      icon: "info"
+    });
   }
 
   getRemainingBatchCooldownMs() {
@@ -618,8 +636,16 @@ class LotusApp {
       this.exploreService.ideasMemoryCache = null;
       this.exploreService.ideasMemoryTimestamp = 0;
       this.exploreService.pendingPromise = null;
-      await this.exploreComponent.render(true);
-      this.hasRenderedExplore = true;
+      const renderSeq = ++this.exploreRenderSeq;
+      const rendered = await this.exploreComponent.render(true);
+      if (renderSeq === this.exploreRenderSeq && this.currentMode === "explore") {
+        this.hasRenderedExplore = Boolean(rendered);
+        if (!rendered) {
+          this.loader.showEmpty();
+        } else {
+          this.loader.hideEmpty();
+        }
+      }
       return;
     }
 
@@ -634,7 +660,6 @@ class LotusApp {
       this.lastFetchCompletedAt = 0;
       this.currentPage = 1;
       this.hasMore = true;
-      this.pinService.resetTopicSession();
       await this.fetchMorePins(true);
       return;
     }
@@ -644,7 +669,6 @@ class LotusApp {
       this.lastFetchCompletedAt = 0;
       this.currentPage = 1;
       this.hasMore = true;
-      this.pinService.resetSearchSession();
       await this.fetchMorePins(true);
       return;
     }
@@ -660,13 +684,8 @@ class LotusApp {
   }
 
   showFeedView() {
-    if (this.modal && this.modal.isOpen) {
-      if (typeof this.modal.closeForNavigation === "function") {
-        this.modal.closeForNavigation();
-      } else {
-        this.modal.close();
-      }
-    }
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
 
     if (this.currentMode === "feed" && this.pinList.renderedPins.length > 0) {
       return;
@@ -713,6 +732,8 @@ class LotusApp {
   }
 
   showHomeTopicView(topic) {
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
     this.navbar.setActive(APP_ROUTES.home);
     this.categoriesContainer.classList.remove("d-none");
     if (this.exploreHeader) this.exploreHeader.classList.add("d-none");
@@ -735,12 +756,13 @@ class LotusApp {
     this.pinList.clear();
     this.loader.hideEnd();
     this.loader.hideEmpty();
-    this.pinService.resetTopicSession();
     this.fetchMorePins(true);
     window.scrollTo(0, 0);
   }
 
   showExploreTopicView(topic, title) {
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
     this.navbar.setActive(APP_ROUTES.explore);
     this.categoriesContainer.classList.add("d-none");
     if (this.exploreHeader) {
@@ -767,12 +789,13 @@ class LotusApp {
     this.pinList.clear();
     this.loader.hideEnd();
     this.loader.hideEmpty();
-    this.pinService.resetTopicSession();
     this.fetchMorePins(true);
     window.scrollTo(0, 0);
   }
 
   showSearchView(query) {
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
     this.navbar.setActive(APP_ROUTES.home);
     this.categoriesContainer.classList.remove("d-none");
     if (this.exploreHeader) this.exploreHeader.classList.add("d-none");
@@ -794,19 +817,13 @@ class LotusApp {
     this.pinList.clear();
     this.loader.hideEnd();
     this.loader.hideEmpty();
-    this.pinService.resetSearchSession();
     this.fetchMorePins(true);
     window.scrollTo(0, 0);
   }
 
   async showExploreView() {
-    if (this.modal && this.modal.isOpen) {
-      if (typeof this.modal.closeForNavigation === "function") {
-        this.modal.closeForNavigation();
-      } else {
-        this.modal.close();
-      }
-    }
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
     if (this.currentMode === "feed") {
       this.feedScrollPosition = window.scrollY;
       this.feedPage = this.currentPage;
@@ -829,20 +846,23 @@ class LotusApp {
       return;
     }
 
+    const renderSeq = ++this.exploreRenderSeq;
     this.loader.show();
-    await this.exploreComponent.render();
-    this.hasRenderedExplore = true;
-    this.loader.hide();
+    const rendered = await this.exploreComponent.render();
+    if (renderSeq !== this.exploreRenderSeq || this.currentMode !== "explore") {
+      return;
+    }
+    this.hasRenderedExplore = Boolean(rendered);
+    if (!rendered) {
+      this.loader.showEmpty();
+    } else {
+      this.loader.hide();
+    }
   }
 
   showSavedView() {
-    if (this.modal && this.modal.isOpen) {
-      if (typeof this.modal.closeForNavigation === "function") {
-        this.modal.closeForNavigation();
-      } else {
-        this.modal.close();
-      }
-    }
+    this.pinModalRequestSeq += 1;
+    this.closeModalIfOpen();
     if (this.currentMode === "feed") {
       this.feedScrollPosition = window.scrollY;
       this.feedPage = this.currentPage;
@@ -947,13 +967,7 @@ class LotusApp {
     if (this.searchBar) {
       this.searchBar.blur();
     }
-    if (this.modal) {
-      if (typeof this.modal.closeForNavigation === "function") {
-        this.modal.closeForNavigation();
-      } else {
-        this.modal.close();
-      }
-    }
+    this.closeModalIfOpen();
     const clean = (tag || "").trim();
     if (clean) {
       StorageUtils.addRecentSearch(clean);
@@ -961,19 +975,17 @@ class LotusApp {
     this.router.navigate(`search=${encodeURIComponent(clean)}`);
   }
 
-  async retryFetchReset(currentSeq) {
+  async retryFetchReset(currentSeq, signal = null) {
     let retryResult = null;
     const limit = NetworkService.getAdaptiveConfig().feedLimit || API_CONFIG.defaultLimit;
     try {
       if (this.currentMode === "feed") {
         this.pinService.resetSession();
-        retryResult = await this.pinService.getFeedPins(1, limit);
+        retryResult = await this.pinService.getFeedPins(1, limit, signal);
       } else if (this.currentMode === "search") {
-        this.pinService.resetSearchSession();
-        retryResult = await this.pinService.searchPins(this.currentQuery, 1, limit);
+        retryResult = await this.pinService.searchPins(this.currentQuery, 1, limit, signal);
       } else if (this.currentMode === "topic") {
-        this.pinService.resetTopicSession();
-        retryResult = await this.pinService.getTopicPins(this.currentQuery, 1, limit);
+        retryResult = await this.pinService.getTopicPins(this.currentQuery, 1, limit, signal);
       }
     } catch {}
 
@@ -988,6 +1000,9 @@ class LotusApp {
       if (this.currentMode === "feed") {
         this.feedPage = 2;
         this.feedHasMore = this.hasMore;
+      }
+      if (!this.hasMore) {
+        this.loader.showEnd();
       }
       return true;
     }
@@ -1053,7 +1068,7 @@ class LotusApp {
       this.hasMore = Boolean(result?.hasNextPage);
 
       if (reset && pins.length === 0) {
-        const recovered = await this.retryFetchReset(currentSeq);
+        const recovered = await this.retryFetchReset(currentSeq, signal);
         if (recovered) return;
         if (this.pinList.renderedPins.length === 0) {
           this.loader.showEmpty();
@@ -1096,7 +1111,7 @@ class LotusApp {
     } catch {
       if (currentSeq !== this.fetchSeq) return;
       if (reset) {
-        const recovered = await this.retryFetchReset(currentSeq);
+        const recovered = await this.retryFetchReset(currentSeq, signal);
         if (recovered) return;
         if (this.pinList.renderedPins.length === 0) {
           this.loader.showEmpty();

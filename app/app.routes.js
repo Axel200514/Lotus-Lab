@@ -1,5 +1,13 @@
 import { APP_ROUTES } from "./app.config.js?v=6.3";
 
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export class AppRouter {
   constructor(routes = {}) {
     this.routes = routes;
@@ -8,15 +16,15 @@ export class AppRouter {
   }
 
   init() {
-    window.addEventListener("hashchange", () => this.handleHashChange(false));
-    this.handleHashChange(true);
+    window.addEventListener("hashchange", () => this.handleHashChange());
+    this.handleHashChange();
   }
 
   handleHashChange() {
     const rawHash = window.location.hash.replace(/^#\/?/, "");
 
     if (rawHash.startsWith("pin=")) {
-      const pinId = decodeURIComponent(rawHash.slice(4));
+      const pinId = safeDecode(rawHash.slice(4));
       this.currentRoute = "pin";
       if (typeof this.routes.pin === "function") {
         this.routes.pin(pinId);
@@ -37,7 +45,7 @@ export class AppRouter {
     }
 
     if (rawHash.startsWith("topic=")) {
-      const topic = decodeURIComponent(rawHash.slice(6));
+      const topic = safeDecode(rawHash.slice(6));
       this.currentRoute = "home-topic";
       if (typeof this.routes.homeTopic === "function") {
         this.routes.homeTopic(topic);
@@ -46,7 +54,7 @@ export class AppRouter {
     }
 
     if (rawHash.startsWith("search=")) {
-      const query = decodeURIComponent(rawHash.slice(7));
+      const query = safeDecode(rawHash.slice(7));
       this.currentRoute = "search";
       if (typeof this.routes.search === "function") {
         this.routes.search(query);
@@ -55,7 +63,7 @@ export class AppRouter {
     }
 
     if (rawHash.startsWith("tag=")) {
-      const tag = decodeURIComponent(rawHash.slice(4));
+      const tag = safeDecode(rawHash.slice(4));
       this.currentRoute = "search";
       if (typeof this.routes.search === "function") {
         this.routes.search(tag);
