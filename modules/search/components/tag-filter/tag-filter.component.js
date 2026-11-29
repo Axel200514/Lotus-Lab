@@ -67,6 +67,11 @@ export class TagFilterComponent {
       if (!isDown) return;
       isDown = false;
       this.containerEl.classList.remove("is-dragging");
+      if (hasMoved) {
+        setTimeout(() => {
+          hasMoved = false;
+        }, 0);
+      }
     });
 
     window.addEventListener("mousemove", (e) => {

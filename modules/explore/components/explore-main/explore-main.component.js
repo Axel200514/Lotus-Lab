@@ -11,6 +11,7 @@ export class ExploreMainComponent {
     this.observers = new Set();
     this.upgradeTriggers = new Set();
     this.upgradeQueue = new ImageUpgradeQueue();
+    this.renderSeq = 0;
     this.boardTemplate = document.getElementById("explore-board-card-template");
     this.popularTemplate = document.getElementById("explore-popular-section-template");
     this.thumbTemplate = document.getElementById("explore-popular-thumb-template");
@@ -216,13 +217,16 @@ export class ExploreMainComponent {
   }
 
   async render(forceRefresh = false) {
+    const currentSeq = ++this.renderSeq;
     this.disconnectObservers();
     this.container.textContent = "";
 
     const exploreData = await this.service.getExploreData(forceRefresh);
+    if (currentSeq !== this.renderSeq) return false;
     const boards = exploreData.boards || [];
     const popularSections = exploreData.popularSections || [];
     const ideas = await this.service.getIdeasForYou(forceRefresh, exploreData);
+    if (currentSeq !== this.renderSeq) return false;
 
     const recentSearches = StorageUtils.getRecentSearches();
 
@@ -285,7 +289,9 @@ export class ExploreMainComponent {
       fragment.appendChild(sectionNode);
     });
 
+    if (currentSeq !== this.renderSeq) return false;
     wrapper.appendChild(fragment);
+    this.container.textContent = "";
     this.container.appendChild(wrapper);
     return Array.isArray(boards) && boards.length > 0;
   }

@@ -44,8 +44,8 @@ export class ExploreService {
       }
     }
 
-    if (!this.pendingPromise) {
-      this.pendingPromise = this.fetchExploreData()
+    if (forceRefresh || !this.pendingPromise) {
+      const requestPromise = this.fetchExploreData()
         .then(async (data) => {
           if (this.isValidPayload(data)) {
             const sanitized = await this.sanitizeExploreData(data);
@@ -53,14 +53,17 @@ export class ExploreService {
             this.memoryCache = sanitized;
             return sanitized;
           }
-          return this.memoryCache || data;
+          return this.memoryCache || this.getStoredCache() || data;
         })
         .catch(() => {
-          return this.getStoredCache() || { boards: [], popularSections: [] };
+          return this.memoryCache || this.getStoredCache() || { boards: [], popularSections: [] };
         })
         .finally(() => {
-          this.pendingPromise = null;
+          if (this.pendingPromise === requestPromise) {
+            this.pendingPromise = null;
+          }
         });
+      this.pendingPromise = requestPromise;
     }
     return this.pendingPromise;
   }

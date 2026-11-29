@@ -45,7 +45,15 @@ export class SearchBarComponent {
     });
   }
 
+  cancelPending() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
   setValue(value) {
+    this.cancelPending();
     this.inputEl.value = value;
     if (value) {
       this.clearBtn.classList.add("visible");
