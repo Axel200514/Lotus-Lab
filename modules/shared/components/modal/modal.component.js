@@ -5,10 +5,12 @@ import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/servi
 import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.3";
 
 export class ModalComponent {
-  constructor(onTagClick, onToggleSave, fetchRelatedPins) {
+  constructor(onTagClick, onToggleSave, fetchRelatedPins, options = {}) {
     this.onTagClick = onTagClick;
     this.onToggleSave = onToggleSave;
     this.fetchRelatedPins = fetchRelatedPins;
+    this.getFallbackHash = typeof options.getFallbackHash === "function" ? options.getFallbackHash : null;
+    this.onClose = typeof options.onClose === "function" ? options.onClose : null;
     this.activePin = null;
     this.isOpen = false;
     this.savedScrollY = 0;
@@ -18,8 +20,14 @@ export class ModalComponent {
     this.spinnerSafetyTimer = null;
     this.relatedCache = new Map();
     this.pinStack = [];
+    this.pinHistoryEntries = [];
+    this.currentHistoryIdx = -1;
+    this.modalSessionId = 0;
+    this.openedFromDirectPin = false;
     this.pushedHistoryDepth = 0;
     this.isForceClosing = false;
+    this.forceCloseTimer = null;
+    this.suppressPinHashUntil = 0;
     this.boundKeydownHandler = null;
     this.boundPopstateHandler = null;
     this.relatedAbortController = null;
@@ -103,6 +111,10 @@ export class ModalComponent {
 
   destroy() {
     this.clearRelatedScrollTimer();
+    if (this.forceCloseTimer) {
+      clearTimeout(this.forceCloseTimer);
+      this.forceCloseTimer = null;
+    }
     if (this.spinnerSafetyTimer) {
       clearTimeout(this.spinnerSafetyTimer);
       this.spinnerSafetyTimer = null;
@@ -145,26 +157,49 @@ export class ModalComponent {
     };
     window.addEventListener("keydown", this.boundKeydownHandler);
 
-    this.boundPopstateHandler = () => {
+    this.boundPopstateHandler = (e) => {
       if (!this.isOpen) return;
       if (this.isForceClosing) {
+        if (this.forceCloseTimer) {
+          clearTimeout(this.forceCloseTimer);
+          this.forceCloseTimer = null;
+        }
         this.isForceClosing = false;
+        this.suppressPinHashUntil = Date.now() + 250;
         this.pushedHistoryDepth = 0;
         this.pinStack = [];
+        this.pinHistoryEntries = [];
+        this.currentHistoryIdx = -1;
         this.closeInternal();
         return;
       }
-      this.pushedHistoryDepth = Math.max(0, this.pushedHistoryDepth - 1);
-      if (this.pinStack.length > 1) {
-        this.pinStack.pop();
-        const prevEntry = this.pinStack[this.pinStack.length - 1];
-        const prevPin = prevEntry.pin || prevEntry;
-        const prevScroll = typeof prevEntry.scrollY === "number" ? prevEntry.scrollY : 0;
-        this.renderPin(prevPin, StorageUtils.isSaved(prevPin.id), prevScroll);
-      } else {
-        this.pinStack = [];
-        this.closeInternal();
+
+      const state = (e && e.state) || history.state;
+      if (
+        state &&
+        state.modalOpen &&
+        state.modalSessionId === this.modalSessionId &&
+        typeof state.modalIdx === "number" &&
+        this.pinHistoryEntries[state.modalIdx]
+      ) {
+        if (this.currentHistoryIdx >= 0 && this.pinHistoryEntries[this.currentHistoryIdx]) {
+          this.pinHistoryEntries[this.currentHistoryIdx].scrollY = this.backdrop ? this.backdrop.scrollTop : 0;
+        }
+        this.currentHistoryIdx = state.modalIdx;
+        this.pinStack = this.pinHistoryEntries.slice(0, state.modalIdx + 1);
+        this.pushedHistoryDepth = this.openedFromDirectPin ? state.modalIdx : state.modalIdx + 1;
+        const targetEntry = this.pinHistoryEntries[state.modalIdx];
+        const targetPin = targetEntry.pin || targetEntry;
+        const targetScroll = typeof targetEntry.scrollY === "number" ? targetEntry.scrollY : 0;
+        this.renderPin(targetPin, StorageUtils.isSaved(targetPin.id), targetScroll);
+        return;
       }
+
+      this.pushedHistoryDepth = 0;
+      this.pinStack = [];
+      this.pinHistoryEntries = [];
+      this.currentHistoryIdx = -1;
+      this.closeInternal();
     };
     window.addEventListener("popstate", this.boundPopstateHandler);
 
@@ -371,29 +406,71 @@ export class ModalComponent {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
   }
 
+  resolveCleanReturnHash() {
+    if (this.previousHash && !this.previousHash.startsWith("#pin=")) {
+      return this.previousHash;
+    }
+    if (typeof this.getFallbackHash === "function") {
+      const fallback = this.getFallbackHash() || "";
+      if (fallback && !fallback.startsWith("#pin=")) {
+        return fallback;
+      }
+    }
+    return "";
+  }
+
   open(pin, isSaved = false, pushToStack = true) {
     if (!pin) return;
 
     if (!this.isOpen) {
+      this.modalSessionId += 1;
       this.savedScrollY = window.scrollY;
-      this.previousHash = window.location.hash;
+      const currentHash = window.location.hash || "";
+      this.previousHash = currentHash && !currentHash.startsWith("#pin=")
+        ? currentHash
+        : (typeof this.getFallbackHash === "function" ? (this.getFallbackHash() || "") : "");
       this.pushedHistoryDepth = 0;
       this.isForceClosing = false;
+      this.openedFromDirectPin = !pushToStack;
+      this.pinHistoryEntries = [];
+      this.currentHistoryIdx = -1;
     }
 
     if (pushToStack) {
-      if (this.pinStack.length > 0) {
-        const top = this.pinStack[this.pinStack.length - 1];
-        if (top) {
-          top.scrollY = this.backdrop ? this.backdrop.scrollTop : 0;
-        }
+      if (this.currentHistoryIdx >= 0 && this.pinHistoryEntries[this.currentHistoryIdx]) {
+        this.pinHistoryEntries[this.currentHistoryIdx].scrollY = this.backdrop ? this.backdrop.scrollTop : 0;
       }
-      this.pinStack.push({ pin, scrollY: 0 });
-      this.pushedHistoryDepth += 1;
-      history.pushState({ modalOpen: true, pinId: pin.id }, "", `#pin=${encodeURIComponent(pin.id)}`);
+      this.pinHistoryEntries = this.pinHistoryEntries.slice(0, this.currentHistoryIdx + 1);
+      this.pinHistoryEntries.push({ pin, scrollY: 0 });
+      this.currentHistoryIdx = this.pinHistoryEntries.length - 1;
+      this.pinStack = this.pinHistoryEntries.slice();
+      this.pushedHistoryDepth = this.openedFromDirectPin ? this.currentHistoryIdx : this.currentHistoryIdx + 1;
+      history.pushState(
+        {
+          modalOpen: true,
+          pinId: pin.id,
+          modalSessionId: this.modalSessionId,
+          modalIdx: this.currentHistoryIdx
+        },
+        "",
+        `#pin=${encodeURIComponent(pin.id)}`
+      );
     } else {
-      this.pinStack = [{ pin, scrollY: 0 }];
+      this.pinHistoryEntries = [{ pin, scrollY: 0 }];
+      this.currentHistoryIdx = 0;
+      this.pinStack = this.pinHistoryEntries.slice();
       this.pushedHistoryDepth = 0;
+      history.replaceState(
+        {
+          modalOpen: true,
+          pinId: pin.id,
+          modalSessionId: this.modalSessionId,
+          modalIdx: 0,
+          isDirect: true
+        },
+        document.title,
+        window.location.href
+      );
     }
 
     if (!this.isOpen) {
@@ -432,6 +509,9 @@ export class ModalComponent {
       || deriveSafebooruThumbnailUrl(sampleCandidate || pin.fullUrl)
       || "";
 
+    this.img.onload = null;
+    this.img.onerror = null;
+    this.img.removeAttribute("src");
     this.img.referrerPolicy = "no-referrer";
     this.img.alt = pin.title;
 
@@ -927,6 +1007,11 @@ export class ModalComponent {
       if (this.relatedCache.has(pin.id)) {
         const cached = this.relatedCache.get(pin.id);
         if (cached && Array.isArray(cached.pins) && cached.pins.length > 0) {
+          this.relatedSeq = (this.relatedSeq || 0) + 1;
+          this.isLoadingRelated = false;
+          if (this.relatedLoader) {
+            this.relatedLoader.classList.add("d-none");
+          }
           this.relatedPage = cached.page;
           this.hasMoreRelated = cached.hasMore;
           cached.pins.forEach((p) => {
@@ -937,6 +1022,10 @@ export class ModalComponent {
           });
           if (this.relatedContainer) {
             this.relatedContainer.classList.remove("d-none");
+          }
+          if (this.scrollCue) {
+            const shouldHideCue = typeof restoreScrollTop === "number" && restoreScrollTop > 100;
+            this.scrollCue.classList.toggle("hide", shouldHideCue);
           }
           this.renderRelatedPinsBatch(cached.pins);
           if (typeof restoreScrollTop === "number" && restoreScrollTop > 0) {
@@ -1058,7 +1147,7 @@ export class ModalComponent {
       if (this.relatedContainer) {
         this.relatedContainer.classList.remove("d-none");
       }
-      if (this.scrollCue) {
+      if (this.scrollCue && isInitial && (!this.backdrop || this.backdrop.scrollTop <= 100)) {
         this.scrollCue.classList.remove("hide");
       }
 
@@ -1126,7 +1215,18 @@ export class ModalComponent {
     if (this.pushedHistoryDepth > 0 && history.state && history.state.modalOpen && !history.state.isDirect) {
       const steps = this.pushedHistoryDepth;
       this.isForceClosing = true;
+      this.suppressPinHashUntil = Date.now() + 350;
       this.pushedHistoryDepth = 0;
+      if (this.forceCloseTimer) {
+        clearTimeout(this.forceCloseTimer);
+      }
+      this.forceCloseTimer = setTimeout(() => {
+        this.forceCloseTimer = null;
+        if (this.isForceClosing) {
+          this.isForceClosing = false;
+          this.closeInternal();
+        }
+      }, 300);
       if (steps > 1 && typeof history.go === "function") {
         history.go(-steps);
       } else {
@@ -1138,19 +1238,30 @@ export class ModalComponent {
   }
 
   closeInternal() {
+    if (this.forceCloseTimer) {
+      clearTimeout(this.forceCloseTimer);
+      this.forceCloseTimer = null;
+    }
     this.isOpen = false;
     this.isForceClosing = false;
     this.pushedHistoryDepth = 0;
+    this.openedFromDirectPin = false;
     this.backdrop.classList.remove("open");
     document.body.classList.remove("modal-open");
     this.activePin = null;
     this.modalRenderSeq += 1;
     this.pinStack = [];
+    this.pinHistoryEntries = [];
+    this.currentHistoryIdx = -1;
     if (this.relatedAbortController) {
       this.relatedAbortController.abort();
       this.relatedAbortController = null;
     }
-    this.relatedSeq = 0;
+    this.relatedSeq = (this.relatedSeq || 0) + 1;
+    this.isLoadingRelated = false;
+    if (this.relatedLoader) {
+      this.relatedLoader.classList.add("d-none");
+    }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;
@@ -1161,9 +1272,12 @@ export class ModalComponent {
     this.resetModalScroll();
 
     if (window.location.hash.startsWith("#pin=")) {
-      const prev = (this.previousHash && !this.previousHash.startsWith("#pin=")) ? this.previousHash : "";
+      const prev = this.resolveCleanReturnHash();
       const targetUrl = prev ? `${window.location.pathname}${window.location.search}${prev}` : (window.location.pathname + window.location.search);
       history.replaceState(null, document.title, targetUrl);
+    }
+    if (typeof this.onClose === "function") {
+      this.onClose();
     }
     if (typeof this.savedScrollY === "number") {
       const scrollY = this.savedScrollY;
@@ -1175,9 +1289,14 @@ export class ModalComponent {
   }
 
   closeForNavigation() {
+    if (this.forceCloseTimer) {
+      clearTimeout(this.forceCloseTimer);
+      this.forceCloseTimer = null;
+    }
     this.isOpen = false;
     this.isForceClosing = false;
     this.pushedHistoryDepth = 0;
+    this.openedFromDirectPin = false;
     if (this.backdrop) {
       this.backdrop.classList.remove("open");
     }
@@ -1185,11 +1304,17 @@ export class ModalComponent {
     this.activePin = null;
     this.modalRenderSeq += 1;
     this.pinStack = [];
+    this.pinHistoryEntries = [];
+    this.currentHistoryIdx = -1;
     if (this.relatedAbortController) {
       this.relatedAbortController.abort();
       this.relatedAbortController = null;
     }
-    this.relatedSeq = 0;
+    this.relatedSeq = (this.relatedSeq || 0) + 1;
+    this.isLoadingRelated = false;
+    if (this.relatedLoader) {
+      this.relatedLoader.classList.add("d-none");
+    }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
     this.pendingRelatedPrefetch = false;
@@ -1199,8 +1324,13 @@ export class ModalComponent {
     this.relatedCache.clear();
     this.resetModalScroll();
 
-    if (history.state && history.state.modalOpen) {
-      history.replaceState(null, "");
+    if (window.location.hash.startsWith("#pin=") || (history.state && history.state.modalOpen)) {
+      const prev = this.resolveCleanReturnHash();
+      const targetUrl = prev ? `${window.location.pathname}${window.location.search}${prev}` : (window.location.pathname + window.location.search);
+      history.replaceState(null, document.title, targetUrl);
+    }
+    if (typeof this.onClose === "function") {
+      this.onClose();
     }
   }
 }
