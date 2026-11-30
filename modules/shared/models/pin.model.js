@@ -16,6 +16,22 @@ const isSafeHttpUrl = (url) => {
   return typeof url === "string" && /^https?:\/\//i.test(url.trim());
 };
 
+const normalizeTagList = (list) => {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const val = decodeHtmlEntities(typeof raw === "object" ? raw?.query || raw?.label || "" : String(raw || ""))
+      .trim()
+      .toLowerCase();
+    if (val && val.length > 1 && !seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out;
+};
+
 export class PinModel {
   constructor(data = {}) {
     const fallbackId = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
@@ -41,6 +57,9 @@ export class PinModel {
     this.tags = Array.isArray(data.tags)
       ? data.tags.map((t) => decodeHtmlEntities(typeof t === "object" ? t.query || t.label || "" : String(t))).filter(Boolean)
       : [];
+    this.characterTags = normalizeTagList(data.characterTags || data.character_tags);
+    this.seriesTags = normalizeTagList(data.seriesTags || data.series_tags);
+    this.artistTags = normalizeTagList(data.artistTags || data.artist_tags);
     if (this.tags.length === 0 && this.title && !this.title.includes("Illustration by") && this.title !== "Digital Illustration") {
       const matchSeries = this.title.match(/^(.+?)\s*\(([^)]+)\)$/);
       if (matchSeries) {
@@ -115,6 +134,15 @@ export class PinModel {
         .filter((t) => t.length > 1 && !/^\d+$/.test(t))
         .slice(0, 16);
     }
+    if (Array.isArray(this.characterTags) && this.characterTags.length > 0) {
+      compact.characterTags = this.characterTags.slice(0, 8);
+    }
+    if (Array.isArray(this.seriesTags) && this.seriesTags.length > 0) {
+      compact.seriesTags = this.seriesTags.slice(0, 6);
+    }
+    if (Array.isArray(this.artistTags) && this.artistTags.length > 0) {
+      compact.artistTags = this.artistTags.slice(0, 4);
+    }
     return compact;
   }
 
@@ -124,34 +152,13 @@ export class PinModel {
       .map((t) => t.trim())
       .filter((t) => t.length > 1);
 
-    const filteredTags = rawTags.filter(isCharacterTag);
-
-    let characterTag = item.character ? decodeHtmlEntities(item.character) : "";
-    if (!characterTag) {
-      characterTag =
-        filteredTags.find((t) => t.includes("(") && t.includes(")")) ||
-        filteredTags.find((t) => /^(princess|queen|king|lord|lady)_/i.test(t)) ||
-        filteredTags.find((t) => t.includes("_") && !t.includes(":") && t !== "triforce") ||
-        filteredTags[0] ||
-        "Anime Art";
-    }
-
-    const cleanTitle = characterTag
-      .replace(/&#039;/g, "'")
-      .replace(/&amp;/g, "&")
-      .replace(/_/g, " ")
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-
-    const fileUrl = item.file_url || (item.directory && item.image ? `https://safebooru.org/images/${item.directory}/${item.image}` : "");
-    const sampleUrl = item.sample_url || (item.sample && item.directory && item.image ? `https://safebooru.org/samples/${item.directory}/sample_${item.image.replace(/\.[^.]+$/, ".jpg")}` : fileUrl);
-    const hasSample = Boolean(item.sample) || /\/samples\//i.test(sampleUrl);
-    const derivedThumb = item.directory && item.image && !/\.gif$/i.test(item.image)
-      ? `https://safebooru.org/thumbnails/${item.directory}/thumbnail_${item.image.replace(/\.[^.]+$/, ".jpg")}`
-      : "";
-    const thumbUrl = item.preview_url || derivedThumb || deriveSafebooruThumbnailUrl(sampleUrl || fileUrl) || "";
-    const full = fileUrl || sampleUrl || thumbUrl;
-    const preview = sampleUrl || thumbUrl || fileUrl;
-    const formattedTags = rawTags.slice(0, 16);
+    const hasOfficialCategories =
+      Array.isArray(item.character_tags) ||
+      Array.isArray(item.series_tags) ||
+      Array.isArray(item.artist_tags);
+    const characterTags = normalizeTagList(item.character_tags);
+    const seriesTags = normalizeTagList(item.series_tags);
+    const artistTags = normalizeTagList(item.artist_tags);
 
     const src = (item.source || "").trim();
     let authorName = item.artist ? (item.artist.startsWith("@") ? item.artist : `@${item.artist}`) : "";
@@ -183,7 +190,7 @@ export class PinModel {
       }
     } else if (!authorName && (src.includes("pixiv.net") || src.includes("pximg.net"))) {
       domain = "pixiv.net";
-      authorName = "Pixiv Artist";
+      authorName = artistTags[0] ? `@${artistTags[0]}` : "Pixiv Artist";
       const pixivMatch = src.match(/(?:artworks\/|illust_id=|\/|_)(\d{6,12})(?:_p|\.|$)/);
       authorHref = pixivMatch ? `https://www.pixiv.net/artworks/${pixivMatch[1]}` : (src.startsWith("http") ? src : "https://www.pixiv.net");
     } else if (!authorName && src.includes("artstation.com/")) {
@@ -207,8 +214,101 @@ export class PinModel {
         authorName = `@${match[1]}`;
         authorHref = `https://${match[1]}.lofter.com`;
       }
+    }
+
+    if (!authorName && artistTags[0]) {
+      authorName = `@${artistTags[0]}`;
+      authorHref = `https://safebooru.org/index.php?page=post&s=list&tags=${encodeURIComponent(artistTags[0])}`;
     } else if (!authorName && item.owner && item.owner !== "danbooru" && !/^\d+$/.test(item.owner)) {
       authorName = `@${item.owner}`;
+    }
+
+    const nonOriginalSeries = seriesTags.filter((t) => t !== "original");
+    const isOriginalWork = seriesTags.includes("original") || rawTags.some((t) => t.toLowerCase() === "original");
+
+    let filteredTags = null;
+    const getFilteredTags = () => {
+      if (!filteredTags) filteredTags = rawTags.filter(isCharacterTag);
+      return filteredTags;
+    };
+    const getTitlePool = () => {
+      const filtered = getFilteredTags();
+      const artistSlug = authorName.startsWith("@") ? authorName.slice(1).toLowerCase() : "";
+      const candidates = filtered.filter((t) => {
+        const lower = t.toLowerCase();
+        if (lower === "original") return false;
+        if (explicitArtistTag && t === explicitArtistTag) return false;
+        if (artistSlug && lower === artistSlug) return false;
+        return true;
+      });
+      return candidates.length > 0 ? candidates : filtered;
+    };
+
+    let characterTag = item.character ? decodeHtmlEntities(item.character) : "";
+    if (!characterTag) {
+      if (characterTags[0]) {
+        characterTag = characterTags[0];
+      } else if (nonOriginalSeries[0]) {
+        characterTag = nonOriginalSeries[0];
+      } else if (!hasOfficialCategories) {
+        const titlePool = getTitlePool();
+        characterTag =
+          titlePool.find((t) => t.includes("(") && t.includes(")")) ||
+          titlePool.find((t) => /^(princess|queen|king|lord|lady)_/i.test(t)) ||
+          titlePool.find((t) => t.includes("_") && !t.includes(":") && t !== "triforce") ||
+          titlePool[0] ||
+          "Anime Art";
+      } else {
+        const titlePool = getTitlePool();
+        characterTag =
+          titlePool.find((t) => t.includes("(") && t.includes(")")) ||
+          artistTags[0] ||
+          (isOriginalWork ? "Original" : "Anime Art");
+      }
+    }
+
+    const cleanTitle = characterTag
+      .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+    const fileUrl = item.file_url || (item.directory && item.image ? `https://safebooru.org/images/${item.directory}/${item.image}` : "");
+    const sampleUrl = item.sample_url || (item.sample && item.directory && item.image ? `https://safebooru.org/samples/${item.directory}/sample_${item.image.replace(/\.[^.]+$/, ".jpg")}` : fileUrl);
+    const hasSample = Boolean(item.sample) || /\/samples\//i.test(sampleUrl);
+    const derivedThumb = item.directory && item.image && !/\.gif$/i.test(item.image)
+      ? `https://safebooru.org/thumbnails/${item.directory}/thumbnail_${item.image.replace(/\.[^.]+$/, ".jpg")}`
+      : "";
+    const thumbUrl = item.preview_url || derivedThumb || deriveSafebooruThumbnailUrl(sampleUrl || fileUrl) || "";
+    const full = fileUrl || sampleUrl || thumbUrl;
+    const preview = sampleUrl || thumbUrl || fileUrl;
+
+    let formattedTags;
+    if (hasOfficialCategories) {
+      const ordered = [];
+      const seenOrdered = new Set();
+      const pushTag = (t) => {
+        const key = t.toLowerCase();
+        if (!seenOrdered.has(key)) {
+          seenOrdered.add(key);
+          ordered.push(t);
+        }
+      };
+      characterTags.forEach(pushTag);
+      seriesTags.forEach(pushTag);
+      artistTags.forEach(pushTag);
+      rawTags.forEach(pushTag);
+      formattedTags = ordered.slice(0, 16);
+    } else {
+      const filtered = getFilteredTags();
+      const thematicSet = new Set(filtered);
+      const prioritizedThematic = [
+        ...filtered.filter((t) => t.includes("(") && t.includes(")")),
+        ...filtered.filter((t) => !(t.includes("(") && t.includes(")")) && t.toLowerCase() !== "original"),
+        ...filtered.filter((t) => t.toLowerCase() === "original")
+      ];
+      const nonThematicTags = rawTags.filter((t) => !thematicSet.has(t));
+      formattedTags = [...prioritizedThematic, ...nonThematicTags].slice(0, 16);
     }
 
     if (!authorName) {
@@ -248,6 +348,9 @@ export class PinModel {
       width: Number(item.width) || 1200,
       height: Number(item.height) || 1600,
       tags: formattedTags,
+      characterTags,
+      seriesTags,
+      artistTags,
       author: authorName,
       authorHref: isSafeHttpUrl(authorHref) ? authorHref : `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`,
       source: isSafeHttpUrl(authorHref) && domain === "pixiv.net" ? authorHref : (isSafeHttpUrl(src) ? src : (isSafeHttpUrl(authorHref) ? authorHref : `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`)),
