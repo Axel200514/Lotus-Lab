@@ -94,6 +94,7 @@ class LotusApp {
     this.feedPage = 1;
     this.feedHasMore = true;
     this.isFeedActive = false;
+    this.lastViewHash = "";
     this.activeFetchController = null;
     this.recentSearchTimer = null;
     this.resizeTimer = null;
@@ -125,7 +126,13 @@ class LotusApp {
         }
         return isSaved;
       },
-      (pin, page, limit, excludeIds, signal) => this.pinService.getRelatedPins(pin, page, limit, excludeIds, signal)
+      (pin, page, limit, excludeIds, signal) => this.pinService.getRelatedPins(pin, page, limit, excludeIds, signal),
+      {
+        getFallbackHash: () => this.lastViewHash || "",
+        onClose: () => {
+          this.pinModalRequestSeq += 1;
+        }
+      }
     );
 
     this.pinList = new PinListComponent(
@@ -135,6 +142,7 @@ class LotusApp {
       {
         shouldTrackFeedSeen: () => this.currentMode === "feed",
         onPinClick: (pin) => {
+          this.pinModalRequestSeq += 1;
           const isSaved = this.savedService.isSaved(pin.id);
           this.modal.open(pin, isSaved);
         },
@@ -147,7 +155,9 @@ class LotusApp {
       this.template,
       this.savedService,
       {
+        deduplicateByArtworkKey: false,
         onPinClick: (pin) => {
+          this.pinModalRequestSeq += 1;
           const isSaved = this.savedService.isSaved(pin.id);
           this.modal.open(pin, isSaved);
         }
@@ -193,7 +203,7 @@ class LotusApp {
       this.populateDynamicTags(cachedExplore);
     } else {
       setTimeout(() => {
-        if (!this.hasLoadedTrendingTags && !this.hasUserInteractedWithTags && this.currentMode !== "explore" && this.currentMode !== "topic") {
+        if (!this.hasLoadedTrendingTags && !this.hasUserInteractedWithTags && this.currentMode !== "explore" && this.currentMode !== "topic" && this.currentMode !== "search") {
           this.loadDynamicTags();
         }
       }, 1800);
@@ -353,24 +363,59 @@ class LotusApp {
 
   async showPinModalById(pinId) {
     if (!pinId) return;
-
-    if (this.modal && this.modal.isOpen && this.modal.activePin && this.modal.activePin.id === pinId) {
+    if (this.modal && (this.modal.isForceClosing || Date.now() < (this.modal.suppressPinHashUntil || 0))) {
       return;
     }
 
-    if (this.pinList.renderedPins.length === 0 && !this.isFeedActive) {
+    const normId = (val) => String(val || "").replace(/^sb_/, "").trim();
+    const targetNormId = normId(pinId);
+
+    if (!/^\d+$/.test(targetNormId)) {
+      if (
+        this.pinList.renderedPins.length === 0 &&
+        !this.isFeedActive &&
+        this.currentMode !== "saved" &&
+        this.currentMode !== "explore"
+      ) {
+        this.showFeedView();
+      }
+      if (window.location.hash.startsWith("#pin=")) {
+        const fallback = this.lastViewHash && !this.lastViewHash.startsWith("#pin=") ? this.lastViewHash : "";
+        const targetUrl = fallback
+          ? `${window.location.pathname}${window.location.search}${fallback}`
+          : (window.location.pathname + window.location.search);
+        history.replaceState(null, document.title, targetUrl);
+      }
+      showToast({
+        title: "Pin not found",
+        subtitle: "Could not load the requested illustration",
+        type: "default",
+        icon: "info"
+      });
+      return;
+    }
+
+    if (this.modal && this.modal.isOpen && this.modal.activePin && normId(this.modal.activePin.id) === targetNormId) {
+      return;
+    }
+
+    if (
+      this.pinList.renderedPins.length === 0 &&
+      !this.isFeedActive &&
+      this.currentMode !== "saved" &&
+      this.currentMode !== "explore"
+    ) {
       this.showFeedView();
     }
 
     const requestSeq = ++this.pinModalRequestSeq;
 
-    const existing = this.pinList.renderedPins.find((p) => p.id === pinId)
-      || (this.savedPinList && this.savedPinList.renderedPins.find((p) => p.id === pinId))
-      || this.savedService.getSavedPins().find((p) => p.id === pinId);
+    const existing = this.pinList.renderedPins.find((p) => normId(p.id) === targetNormId)
+      || (this.savedPinList && this.savedPinList.renderedPins.find((p) => normId(p.id) === targetNormId))
+      || this.savedService.getSavedPins().find((p) => normId(p.id) === targetNormId);
 
     if (existing) {
       const isSaved = this.savedService.isSaved(existing.id);
-      history.replaceState({ modalOpen: true, pinId: existing.id, isDirect: true }, document.title, window.location.href);
       this.modal.open(existing, isSaved, false);
       return;
     }
@@ -380,7 +425,6 @@ class LotusApp {
       if (requestSeq !== this.pinModalRequestSeq) return;
       if (pin) {
         const isSaved = this.savedService.isSaved(pin.id);
-        history.replaceState({ modalOpen: true, pinId: pin.id, isDirect: true }, document.title, window.location.href);
         this.modal.open(pin, isSaved, false);
         return;
       }
@@ -389,7 +433,11 @@ class LotusApp {
     }
 
     if (window.location.hash.startsWith("#pin=")) {
-      history.replaceState(null, document.title, window.location.pathname + window.location.search);
+      const fallback = this.lastViewHash && !this.lastViewHash.startsWith("#pin=") ? this.lastViewHash : "";
+      const targetUrl = fallback
+        ? `${window.location.pathname}${window.location.search}${fallback}`
+        : (window.location.pathname + window.location.search);
+      history.replaceState(null, document.title, targetUrl);
     }
     showToast({
       title: "Pin not found",
@@ -563,6 +611,12 @@ class LotusApp {
     const onTouchStart = (e) => {
       if (window.scrollY > 5 || isRefreshing) return;
       if (this.modal && this.modal.isOpen) return;
+      if (!e.touches || e.touches.length !== 1) {
+        isTracking = false;
+        currentPull = 0;
+        this.resetPullIndicator();
+        return;
+      }
       startY = e.touches[0].clientY;
       currentPull = 0;
       isTracking = true;
@@ -570,8 +624,9 @@ class LotusApp {
 
     const onTouchMove = (e) => {
       if (!isTracking || isRefreshing) return;
-      if (window.scrollY > 5) {
+      if (window.scrollY > 5 || !e.touches || e.touches.length !== 1) {
         isTracking = false;
+        currentPull = 0;
         this.resetPullIndicator();
         return;
       }
@@ -589,6 +644,13 @@ class LotusApp {
       } else {
         this.resetPullIndicator();
       }
+    };
+
+    const onTouchCancel = () => {
+      if (!isTracking || isRefreshing) return;
+      isTracking = false;
+      currentPull = 0;
+      this.resetPullIndicator();
     };
 
     const onTouchEnd = async () => {
@@ -616,6 +678,7 @@ class LotusApp {
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel, { passive: true });
   }
 
   resetPullIndicator() {
@@ -660,6 +723,7 @@ class LotusApp {
       this.lastFetchCompletedAt = 0;
       this.currentPage = 1;
       this.hasMore = true;
+      this.pinService.clearTopicCache(this.currentQuery);
       await this.fetchMorePins(true);
       return;
     }
@@ -686,6 +750,7 @@ class LotusApp {
   showFeedView() {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = "";
 
     if (this.currentMode === "feed" && this.pinList.renderedPins.length > 0) {
       return;
@@ -734,6 +799,7 @@ class LotusApp {
   showHomeTopicView(topic) {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = `#topic=${encodeURIComponent(topic)}`;
     this.navbar.setActive(APP_ROUTES.home);
     this.categoriesContainer.classList.remove("d-none");
     if (this.exploreHeader) this.exploreHeader.classList.add("d-none");
@@ -763,6 +829,7 @@ class LotusApp {
   showExploreTopicView(topic, title) {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = `#explore?topic=${encodeURIComponent(topic)}&title=${encodeURIComponent(title || topic)}`;
     this.navbar.setActive(APP_ROUTES.explore);
     this.categoriesContainer.classList.add("d-none");
     if (this.exploreHeader) {
@@ -796,6 +863,7 @@ class LotusApp {
   showSearchView(query) {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = `#search=${encodeURIComponent(query)}`;
     this.navbar.setActive(APP_ROUTES.home);
     this.categoriesContainer.classList.remove("d-none");
     if (this.exploreHeader) this.exploreHeader.classList.add("d-none");
@@ -824,6 +892,10 @@ class LotusApp {
   async showExploreView() {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = `#${APP_ROUTES.explore}`;
+    if (this.searchBar && typeof this.searchBar.cancelPending === "function") {
+      this.searchBar.cancelPending();
+    }
     if (this.currentMode === "feed") {
       this.feedScrollPosition = window.scrollY;
       this.feedPage = this.currentPage;
@@ -839,6 +911,7 @@ class LotusApp {
     this.hasMore = false;
     this.loader.hideEnd();
     this.loader.hideEmpty();
+    window.scrollTo(0, 0);
 
     if (this.hasRenderedExplore && !this.exploreService.needsIdeasRefresh()) {
       this.exploreComponent.refreshRecentSearches();
@@ -863,12 +936,17 @@ class LotusApp {
   showSavedView() {
     this.pinModalRequestSeq += 1;
     this.closeModalIfOpen();
+    this.lastViewHash = `#${APP_ROUTES.saved}`;
+    if (this.searchBar && typeof this.searchBar.cancelPending === "function") {
+      this.searchBar.cancelPending();
+    }
     if (this.currentMode === "feed") {
       this.feedScrollPosition = window.scrollY;
       this.feedPage = this.currentPage;
       this.feedHasMore = this.hasMore;
     }
     if (this.currentMode === "saved") {
+      window.scrollTo(0, 0);
       return;
     }
     this.cancelActivePinFetch();
@@ -881,6 +959,7 @@ class LotusApp {
     this.loader.hide();
     this.loader.hideEnd();
     this.savedList.render();
+    window.scrollTo(0, 0);
   }
 
   handleSearch(query, meta = { source: "submit" }) {
@@ -941,10 +1020,14 @@ class LotusApp {
     }
 
     if (tags.length > 0) {
-      const activeTag = this.currentMode === "topic" ? this.currentQuery : "";
       const shuffled = this.pinService.shuffle(tags);
       this.tagFilter.setTags(shuffled);
-      this.tagFilter.selectByTag(activeTag);
+      if (this.currentMode === "search") {
+        this.tagFilter.clearActive();
+      } else {
+        const activeTag = this.currentMode === "topic" ? this.currentQuery : "";
+        this.tagFilter.selectByTag(activeTag);
+      }
       this.hasLoadedTrendingTags = true;
     }
   }
@@ -954,7 +1037,12 @@ class LotusApp {
     this.isLoadingDynamicTags = true;
     try {
       const data = await this.exploreService.getExploreData();
-      if (!this.hasUserInteractedWithTags && this.currentMode !== "topic" && this.currentMode !== "explore") {
+      if (
+        !this.hasUserInteractedWithTags &&
+        this.currentMode !== "topic" &&
+        this.currentMode !== "explore" &&
+        this.currentMode !== "search"
+      ) {
         this.populateDynamicTags(data);
       }
     } catch {}
@@ -1068,8 +1156,10 @@ class LotusApp {
       this.hasMore = Boolean(result?.hasNextPage);
 
       if (reset && pins.length === 0) {
-        const recovered = await this.retryFetchReset(currentSeq, signal);
-        if (recovered) return;
+        if (this.currentMode !== "search") {
+          const recovered = await this.retryFetchReset(currentSeq, signal);
+          if (recovered || currentSeq !== this.fetchSeq) return;
+        }
         if (this.pinList.renderedPins.length === 0) {
           this.loader.showEmpty();
         }
@@ -1112,7 +1202,7 @@ class LotusApp {
       if (currentSeq !== this.fetchSeq) return;
       if (reset) {
         const recovered = await this.retryFetchReset(currentSeq, signal);
-        if (recovered) return;
+        if (recovered || currentSeq !== this.fetchSeq) return;
         if (this.pinList.renderedPins.length === 0) {
           this.loader.showEmpty();
         }
