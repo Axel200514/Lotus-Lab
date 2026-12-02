@@ -294,6 +294,10 @@ export class ExploreService {
 
   pinMatchesQuery(pin, cleanQ) {
     if (!pin || typeof pin !== "object") return false;
+    const officialTags = [...(pin.characterTags || []), ...(pin.seriesTags || [])];
+    if (officialTags.some((t) => String(t || "").toLowerCase().includes(cleanQ))) {
+      return true;
+    }
     if (Array.isArray(pin.tags)) {
       const hasTag = pin.tags.some((t) => {
         const raw = typeof t === "string" ? t : t.query || t.label;
@@ -502,12 +506,22 @@ export class ExploreService {
         const freq = new Map();
         if (Array.isArray(posts)) {
           posts.forEach((p) => {
-            (p.tags || "").split(" ").forEach((t) => {
-              const clean = t.trim().toLowerCase();
-              if (StorageUtils.isThematicTag(clean)) {
-                freq.set(clean, (freq.get(clean) || 0) + 1);
+            const hasOfficial = Array.isArray(p.character_tags) || Array.isArray(p.series_tags);
+            if (hasOfficial) {
+              for (const t of [...(p.character_tags || []), ...(p.series_tags || [])]) {
+                const clean = String(t || "").trim().toLowerCase();
+                if (clean.length >= 3 && clean !== "original") {
+                  freq.set(clean, (freq.get(clean) || 0) + 1);
+                }
               }
-            });
+            } else {
+              (p.tags || "").split(" ").forEach((t) => {
+                const clean = t.trim().toLowerCase();
+                if (StorageUtils.isThematicTag(clean)) {
+                  freq.set(clean, (freq.get(clean) || 0) + 1);
+                }
+              });
+            }
           });
 
           const highPriority = [];
@@ -528,27 +542,31 @@ export class ExploreService {
     const userTaste = StorageUtils.getUserTasteTags();
     const rawPersonal = [...userTaste];
 
-    const saved = StorageUtils.getSavedPins();
-    saved.forEach((p) => {
-      if (p.title) rawPersonal.push(p.title);
-      if (Array.isArray(p.tags)) {
-        p.tags.forEach((t) => {
-          const raw = typeof t === "string" ? t : t.query || t.label;
-          if (StorageUtils.isThematicTag(raw)) rawPersonal.push(raw);
-        });
-      }
-    });
+    const collectPinPersonalTags = (pinList) => {
+      pinList.forEach((p) => {
+        const hasOfficial =
+          (Array.isArray(p.characterTags) && p.characterTags.length > 0) ||
+          (Array.isArray(p.seriesTags) && p.seriesTags.length > 0) ||
+          (Array.isArray(p.artistTags) && p.artistTags.length > 0);
+        if (hasOfficial) {
+          for (const t of [...(p.characterTags || []), ...(p.seriesTags || [])]) {
+            const clean = String(t || "").trim().toLowerCase();
+            if (clean.length >= 3 && clean !== "original") rawPersonal.push(clean);
+          }
+          return;
+        }
+        if (p.title) rawPersonal.push(p.title);
+        if (Array.isArray(p.tags)) {
+          p.tags.forEach((t) => {
+            const raw = typeof t === "string" ? t : t.query || t.label;
+            if (StorageUtils.isThematicTag(raw)) rawPersonal.push(raw);
+          });
+        }
+      });
+    };
 
-    const viewed = StorageUtils.getViewedPins();
-    viewed.forEach((p) => {
-      if (p.title) rawPersonal.push(p.title);
-      if (Array.isArray(p.tags)) {
-        p.tags.forEach((t) => {
-          const raw = typeof t === "string" ? t : t.query || t.label;
-          if (StorageUtils.isThematicTag(raw)) rawPersonal.push(raw);
-        });
-      }
-    });
+    collectPinPersonalTags(StorageUtils.getSavedPins());
+    collectPinPersonalTags(StorageUtils.getViewedPins());
 
     const searches = StorageUtils.getRecentSearches();
     searches.forEach((s) => {
