@@ -286,11 +286,15 @@ export class PinService {
     const cleanCurrent = (currentTag || "").trim().toLowerCase();
 
     for (const item of items) {
-      const rawTags = typeof item.tags === "string" ? item.tags.split(/\s+/) : Array.isArray(item.tags) ? item.tags : [];
+      const hasOfficial =
+        Array.isArray(item.character_tags) || Array.isArray(item.series_tags);
+      const rawTags = hasOfficial
+        ? [...(item.character_tags || []), ...(item.series_tags || [])]
+        : (typeof item.tags === "string" ? item.tags.split(/\s+/) : Array.isArray(item.tags) ? item.tags : []);
       for (const tag of rawTags) {
         const cleanTag = (tag || "").trim().toLowerCase();
-        if (!cleanTag || cleanTag.length < 3 || cleanTag === cleanCurrent) continue;
-        if (!isCharacterTag(cleanTag)) continue;
+        if (!cleanTag || cleanTag.length < 3 || cleanTag === cleanCurrent || cleanTag === "original") continue;
+        if (!hasOfficial && !isCharacterTag(cleanTag)) continue;
 
         let matches = 0;
         for (const token of tokens) {
@@ -761,14 +765,6 @@ export class PinService {
   }
 
   determinePinAnchors(pin) {
-    const cleanTags = (pin.tags || [])
-      .map((t) => (typeof t === "object" && t.query ? t.query : t || "").trim().toLowerCase().replace(/\s+/g, "_"))
-      .filter(isCharacterTag);
-
-    const characterTags = [];
-    const seriesTags = [];
-    const themeTags = [];
-
     const isGeneric = (text) => {
       const lower = (text || "").toLowerCase();
       return (
@@ -782,6 +778,56 @@ export class PinService {
         lower.includes("safebooru")
       );
     };
+
+    const hasOfficialCategories =
+      (Array.isArray(pin.characterTags) && pin.characterTags.length > 0) ||
+      (Array.isArray(pin.seriesTags) && pin.seriesTags.length > 0) ||
+      (Array.isArray(pin.artistTags) && pin.artistTags.length > 0);
+
+    if (hasOfficialCategories) {
+      const cleanOfficialList = (arr, excludeOriginal = true) => {
+        const out = [];
+        for (const raw of Array.isArray(arr) ? arr : []) {
+          const clean = String(raw || "").trim().toLowerCase().replace(/\s+/g, "_");
+          if (!clean || clean.length < 2) continue;
+          if (excludeOriginal && clean === "original") continue;
+          if (!out.includes(clean)) out.push(clean);
+        }
+        return out;
+      };
+
+      const officialChars = cleanOfficialList(pin.characterTags, true);
+      const officialSeries = cleanOfficialList(pin.seriesTags, true);
+      const officialArtists = cleanOfficialList(pin.artistTags, false);
+
+      let primaryArtist = officialArtists[0] || null;
+      if (!primaryArtist && pin.author && !isGeneric(pin.author)) {
+        const cleanArtist = pin.author.replace(/^@/, "").trim().toLowerCase();
+        if (cleanArtist && cleanArtist.length >= 2) {
+          primaryArtist = cleanArtist;
+        }
+      }
+
+      const anchorsPool = [...officialChars, ...officialSeries, ...officialArtists];
+      if (primaryArtist && !anchorsPool.includes(primaryArtist)) {
+        anchorsPool.push(primaryArtist);
+      }
+
+      return {
+        primarySeries: officialSeries[0] || null,
+        primaryCharacter: officialChars[0] || null,
+        primaryArtist,
+        allAnchors: anchorsPool
+      };
+    }
+
+    const cleanTags = (pin.tags || [])
+      .map((t) => (typeof t === "object" && t.query ? t.query : t || "").trim().toLowerCase().replace(/\s+/g, "_"))
+      .filter(isCharacterTag);
+
+    const characterTags = [];
+    const seriesTags = [];
+    const themeTags = [];
 
     if (pin.character) {
       const c = pin.character.trim().toLowerCase().replace(/\s+/g, "_");
@@ -808,6 +854,9 @@ export class PinService {
       }
     }
 
+    const multiWordThemes = [];
+    const singleWordThemes = [];
+
     for (const t of cleanTags) {
       if (t.includes("(") && t.includes(")")) {
         if (!characterTags.includes(t)) characterTags.push(t);
@@ -815,12 +864,15 @@ export class PinService {
         if (match && match[1] && !seriesTags.includes(match[1])) {
           seriesTags.push(match[1]);
         }
-      } else if (characterTags.includes(t)) {
+      } else if (characterTags.includes(t) || isGeneric(t)) {
         continue;
       } else if (t.includes("_")) {
-        themeTags.push(t);
+        if (!multiWordThemes.includes(t)) multiWordThemes.push(t);
+      } else if (t.length >= 3) {
+        if (!singleWordThemes.includes(t)) singleWordThemes.push(t);
       }
     }
+    themeTags.push(...multiWordThemes, ...singleWordThemes);
 
     let primaryArtist = null;
     if (pin.author && !isGeneric(pin.author)) {
