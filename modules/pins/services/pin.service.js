@@ -1,8 +1,8 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.3";
-import { HttpService } from "../../core/services/http.service.js?v=6.3";
-import { NetworkService } from "../../core/services/network.service.js?v=6.3";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.3";
-import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.3";
+import { API_CONFIG } from "../../../app/app.config.js?v=6.4";
+import { HttpService } from "../../core/services/http.service.js?v=6.4";
+import { NetworkService } from "../../core/services/network.service.js?v=6.4";
+import { PinModel } from "../../shared/models/pin.model.js?v=6.4";
+import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.4";
 
 const MAX_CACHE_ENTRIES = 100;
 const MAX_EXHAUSTED_TAG_ENTRIES = 200;

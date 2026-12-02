@@ -1,19 +1,19 @@
-import { AppRouter } from "./app.routes.js?v=6.3";
-import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.3";
-import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.3";
-import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.3";
-import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.3";
-import { PinService } from "../modules/pins/services/pin.service.js?v=6.3";
-import { SavedService } from "../modules/saved/services/saved.service.js?v=6.3";
-import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.3";
-import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.3";
-import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.3";
-import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.3";
-import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.3";
-import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.3";
-import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.3";
-import { NetworkService } from "../modules/core/services/network.service.js?v=6.3";
-import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.3";
+import { AppRouter } from "./app.routes.js?v=6.4";
+import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.4";
+import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.4";
+import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.4";
+import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.4";
+import { PinService } from "../modules/pins/services/pin.service.js?v=6.4";
+import { SavedService } from "../modules/saved/services/saved.service.js?v=6.4";
+import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.4";
+import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.4";
+import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.4";
+import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.4";
+import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.4";
+import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.4";
+import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.4";
+import { NetworkService } from "../modules/core/services/network.service.js?v=6.4";
+import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.4";
 
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";

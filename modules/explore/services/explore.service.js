@@ -1,10 +1,10 @@
-import { API_CONFIG } from "../../../app/app.config.js?v=6.3";
-import { HttpService } from "../../core/services/http.service.js?v=6.3";
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.3";
-import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.3";
+import { API_CONFIG } from "../../../app/app.config.js?v=6.4";
+import { HttpService } from "../../core/services/http.service.js?v=6.4";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../core/services/network.service.js?v=6.4";
+import { StorageUtils, isCharacterTag, IDEAS_CACHE_KEY } from "../../shared/utils/storage.utils.js?v=6.4";
 
-const CACHE_KEY = "lotus_explore_cache_v34";
-const MIGRATION_KEY = "lotus_cache_migrated_v34";
+const CACHE_KEY = "lotus_explore_cache_v35";
+const MIGRATION_KEY = "lotus_cache_migrated_v35";
 const CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 
 export class ExploreService {
@@ -16,9 +16,9 @@ export class ExploreService {
     this.ideasMemoryTimestamp = 0;
     try {
       if (!localStorage.getItem(MIGRATION_KEY)) {
-        for (let i = 1; i <= 33; i++) {
+        for (let i = 1; i <= 34; i++) {
           localStorage.removeItem(`lotus_explore_cache_v${i}`);
-          if (i <= 31) {
+          if (i <= 32) {
             localStorage.removeItem(`lotus_ideas_cache_v${i}`);
           }
         }

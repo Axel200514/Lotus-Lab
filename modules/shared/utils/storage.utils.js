@@ -1,7 +1,7 @@
 const STORAGE_KEY = "lotus_saved_pins";
 const RECENT_SEARCHES_KEY = "lotus_recent_searches";
 const VIEWED_PINS_KEY = "lotus_viewed_pins_history";
-export const IDEAS_CACHE_KEY = "lotus_ideas_cache_v32";
+export const IDEAS_CACHE_KEY = "lotus_ideas_cache_v33";
 const FEED_SEEN_KEY = "lotus_feed_seen_ids";
 
 export const ATTR_REGEX = /(?:^|_)(hair|eyes|skin|clothes|dress|skirt|shirt|pants|shoes|gloves|uniform|wings|tail|ears|body|upper_body|lower_body|full_body|cowboy_shot|portrait|solo|looking|smile|blush|standing|sitting|holding|background|monochrome|highres|absurdres|watermark|commentary|signature|text|scenery)(?:_|$)/i;

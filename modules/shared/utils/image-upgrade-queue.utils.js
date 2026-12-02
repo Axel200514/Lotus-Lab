@@ -1,4 +1,4 @@
-import { NetworkService } from "../../core/services/network.service.js?v=6.3";
+import { NetworkService } from "../../core/services/network.service.js?v=6.4";
 
 const DEFAULT_MAX_CONCURRENT_UPGRADES = 6;
 const COMPACT_ORIGINAL_MAX_PIXELS = 2200000;

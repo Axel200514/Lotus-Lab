@@ -1,7 +1,7 @@
-import { ExploreService } from "../../services/explore.service.js?v=6.3";
-import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.3";
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.3";
-import { ImageUpgradeQueue, canAutoUpgradeImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.3";
+import { ExploreService } from "../../services/explore.service.js?v=6.4";
+import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.4";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.4";
+import { ImageUpgradeQueue, canAutoUpgradeImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
 
 export class ExploreMainComponent {
   constructor(container, onTopicSelect, service = null) {

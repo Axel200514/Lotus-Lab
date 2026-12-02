@@ -1,5 +1,5 @@
-import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.3";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.3";
+import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.4";
+import { PinModel } from "../../shared/models/pin.model.js?v=6.4";
 
 const normalizeArtworkKey = (id, artworkKey) => {
   if (artworkKey) return artworkKey;
