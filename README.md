@@ -108,3 +108,7 @@ Lotus-Lab/
     └── app.config.js               # API endpoints, Live/Local toggle, and routes
 ```
 
+---
+
+<sub>*Development note: AI-assisted tooling was used occasionally during maintenance for static bug hunting, edge-case auditing, and code review.*</sub>
+
