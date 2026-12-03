@@ -112,4 +112,30 @@
   transform: scale(0.94);
 }
 
+.seo-noscript {
+  margin: 24px auto;
+  padding: 24px;
+  max-width: 720px;
+  background: var(--glass-bg);
+  border: var(--glass-border);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.seo-noscript h2 {
+  color: var(--text-primary);
+  margin-bottom: 10px;
+  font-size: 1.25rem;
+}
+
+.seo-noscript p + p {
+  margin-top: 10px;
+}
+
+.seo-noscript a {
+  color: var(--brand-lotus);
+  text-decoration: underline;
+}
+
 

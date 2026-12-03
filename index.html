@@ -17,25 +17,39 @@
   <meta property="og:title" content="Lotus | Discover &amp; Collect Visual Art">
   <meta property="og:description" content="Discover, explore, and collect visual art, anime illustrations, and trending game franchises with Lotus.">
   <meta property="og:site_name" content="Lotus">
+  <meta property="og:image" content="https://lotus-lab.pages.dev/docs/assets/pc-home.png">
+  <meta property="og:image:alt" content="Lotus visual art discovery feed preview">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lotus | Discover &amp; Collect Visual Art">
   <meta name="twitter:description" content="Discover, explore, and collect visual art, anime illustrations, and trending game franchises with Lotus.">
+  <meta name="twitter:image" content="https://lotus-lab.pages.dev/docs/assets/pc-home.png">
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "Lotus",
-    "url": "https://lotus-lab.pages.dev/",
-    "description": "High-performance visual art discovery client for exploring trending anime and gaming illustrations.",
-    "applicationCategory": "MultimediaApplication",
-    "operatingSystem": "All",
-    "author": {
-      "@type": "Person",
-      "name": "Axel",
-      "url": "https://github.com/Axel200514"
-    }
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Lotus",
+        "url": "https://lotus-lab.pages.dev/",
+        "description": "Discover, explore, and collect visual art, anime illustrations, and trending game franchises with Lotus."
+      },
+      {
+        "@type": "WebApplication",
+        "name": "Lotus",
+        "url": "https://lotus-lab.pages.dev/",
+        "image": "https://lotus-lab.pages.dev/docs/assets/pc-home.png",
+        "description": "High-performance visual art discovery client for exploring trending anime and gaming illustrations.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "All",
+        "author": {
+          "@type": "Person",
+          "name": "Axel",
+          "url": "https://github.com/Axel200514"
+        }
+      }
+    ]
   }
   </script>
   
@@ -74,7 +88,7 @@
 <body>
   <div class="app-container">
     <header class="header">
-      <a class="brand-wrapper" href="#" id="brand-link">
+      <a class="brand-wrapper" href="./" id="brand-link">
         <div class="brand-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 2C12 2 8 8 8 13C8 15.2091 9.79086 17 12 17C14.2091 17 16 15.2091 16 13C16 8 12 2 12 2Z"/>
@@ -123,7 +137,7 @@
         </button>
       </div>
 
-      <a class="header-info-btn" href="./legal.html" title="Legal, Privacy & DMCA Transparency Center" aria-label="Legal Center">
+      <a class="header-info-btn" href="./legal" title="Legal, Privacy &amp; DMCA Transparency Center" aria-label="Legal Center">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -145,6 +159,21 @@
     <section class="categories-bar" id="categories-bar"></section>
 
     <main class="main-content">
+      <h1 class="sr-only">Lotus — Discover &amp; Collect Visual Art, Anime &amp; Game Illustrations</h1>
+
+      <noscript>
+        <section class="seo-noscript">
+          <h2>Explore Visual Art, Anime Illustrations &amp; Game Art on Lotus</h2>
+          <p>
+            Lotus is a fast, Pinterest-inspired visual art discovery client for browsing high-resolution anime illustrations, game franchises, wallpapers, pixel art, and scenery with verified artist attribution and zero-telemetry local collections.
+          </p>
+          <p>
+            Enable JavaScript to browse the live masonry feed, filter trending franchises (Genshin Impact, Honkai: Star Rail, Touhou, Blue Archive, Vocaloid, Pokemon, Zelda, Elden Ring), and save pins locally.
+          </p>
+          <p><a href="./legal">Read Legal, Privacy &amp; Attribution Notice</a></p>
+        </section>
+      </noscript>
+
       <div class="explore-topic-header d-none" id="explore-header">
         <button type="button" id="explore-back-btn" class="explore-back-btn" aria-label="Back">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -192,15 +221,7 @@
         <span>You've reached the end of the feed</span>
       </div>
 
-      <div class="empty-state" id="empty-state">
-        <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-          <circle cx="8.5" cy="8.5" r="1.5"></circle>
-          <polyline points="21 15 16 10 5 21"></polyline>
-        </svg>
-        <h2 class="empty-title">No results found</h2>
-        <p class="empty-desc">Try searching with different terms or selecting one of the suggested tags.</p>
-      </div>
+      <div class="empty-state" id="empty-state"></div>
 
       <div id="scroll-sentinel" class="scroll-sentinel"></div>
     </main>
@@ -251,7 +272,7 @@
             <button class="modal-save-btn" id="modal-save-btn" type="button">Save</button>
           </div>
 
-          <h1 class="modal-title" id="modal-title"></h1>
+          <h2 class="modal-title" id="modal-title"></h2>
 
           <div class="modal-author-row">
             <div class="modal-author-avatar" id="modal-author-avatar">A</div>
