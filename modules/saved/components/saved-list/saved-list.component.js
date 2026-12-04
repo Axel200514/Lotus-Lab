@@ -28,10 +28,24 @@ export class SavedListComponent {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
 
-        if (file.size > 10 * 1024 * 1024) {
+        const fileName = String(file.name || "").toLowerCase();
+        const fileType = String(file.type || "").toLowerCase();
+        const allowedMimeTypes = new Set(["", "application/json", "text/json", "text/plain", "application/octet-stream"]);
+        if (!fileName.endsWith(".json") || !allowedMimeTypes.has(fileType)) {
+          showToast({
+            title: "Invalid file type",
+            subtitle: "Only .json Lotus collection files are allowed",
+            type: "default",
+            icon: "info",
+            duration: 3000
+          });
+          return;
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
           showToast({
             title: "File too large",
-            subtitle: "Collection file exceeds the 10 MB limit",
+            subtitle: "Collection file exceeds the 5 MB limit",
             type: "default",
             icon: "info",
             duration: 3000

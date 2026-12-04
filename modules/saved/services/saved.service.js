@@ -1,6 +1,10 @@
 import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.4";
 import { PinModel } from "../../shared/models/pin.model.js?v=6.4";
 
+const MAX_IMPORT_PINS = 2000;
+const MAX_TOTAL_PINS = 2500;
+const MAX_URL_LENGTH = 1024;
+
 const normalizeArtworkKey = (id, artworkKey) => {
   if (artworkKey) return artworkKey;
   const strId = String(id || "");
@@ -39,6 +43,10 @@ export class SavedService {
       throw new Error("Invalid format: expected a Lotus collection (.json)");
     }
 
+    if (pinList.length > MAX_IMPORT_PINS) {
+      throw new Error(`Collection exceeds the ${MAX_IMPORT_PINS} pins limit per import`);
+    }
+
     const currentPins = StorageUtils.getSavedPins();
     const existingIds = new Set(currentPins.map((p) => String(p.id)));
     const existingArtKeys = new Set(
@@ -50,13 +58,14 @@ export class SavedService {
     let invalidCount = 0;
 
     for (const raw of pinList) {
-      if (!raw || typeof raw !== "object") {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
         invalidCount++;
         continue;
       }
 
       const rawImg = raw.previewUrl || raw.image || raw.sampleUrl || raw.fullUrl || "";
-      if (!rawImg || typeof rawImg !== "string" || !/^https?:\/\//i.test(rawImg.trim())) {
+      const cleanImg = typeof rawImg === "string" ? rawImg.trim() : "";
+      if (!cleanImg || cleanImg.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(cleanImg)) {
         invalidCount++;
         continue;
       }
@@ -67,6 +76,10 @@ export class SavedService {
       if ((strId && existingIds.has(strId)) || (artKey && existingArtKeys.has(artKey))) {
         duplicateCount++;
         continue;
+      }
+
+      if (currentPins.length + newPins.length >= MAX_TOTAL_PINS) {
+        throw new Error(`Collection limit reached (${MAX_TOTAL_PINS} saved pins max)`);
       }
 
       const model = new PinModel(raw);

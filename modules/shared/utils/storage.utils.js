@@ -142,7 +142,8 @@ export class StorageUtils {
         ...(Array.isArray(pin.tags) && pin.tags.length > 0 ? { tags: pin.tags.slice(0, 16) } : {}),
         ...(Array.isArray(pin.characterTags) && pin.characterTags.length > 0 ? { characterTags: pin.characterTags.slice(0, 8) } : {}),
         ...(Array.isArray(pin.seriesTags) && pin.seriesTags.length > 0 ? { seriesTags: pin.seriesTags.slice(0, 6) } : {}),
-        ...(Array.isArray(pin.artistTags) && pin.artistTags.length > 0 ? { artistTags: pin.artistTags.slice(0, 4) } : {})
+        ...(Array.isArray(pin.artistTags) && pin.artistTags.length > 0 ? { artistTags: pin.artistTags.slice(0, 4) } : {}),
+        ...(pin.hasOfficialTags ? { hasOfficialTags: true } : {})
       };
       list.unshift(compact);
       try {
@@ -179,7 +180,8 @@ export class StorageUtils {
       tags: cleanTags,
       ...(Array.isArray(pin.characterTags) && pin.characterTags.length > 0 ? { characterTags: pin.characterTags.slice(0, 8) } : {}),
       ...(Array.isArray(pin.seriesTags) && pin.seriesTags.length > 0 ? { seriesTags: pin.seriesTags.slice(0, 6) } : {}),
-      ...(Array.isArray(pin.artistTags) && pin.artistTags.length > 0 ? { artistTags: pin.artistTags.slice(0, 4) } : {})
+      ...(Array.isArray(pin.artistTags) && pin.artistTags.length > 0 ? { artistTags: pin.artistTags.slice(0, 4) } : {}),
+      ...(pin.hasOfficialTags ? { hasOfficialTags: true } : {})
     });
     const capped = list.slice(0, 30);
     try {
@@ -295,24 +297,26 @@ export class StorageUtils {
 
     const processTags = (list, weight) => {
       list.forEach((pin) => {
+        const officialCharTags = Array.isArray(pin.characterTags) ? pin.characterTags : [];
+        const officialSeriesTags = Array.isArray(pin.seriesTags) ? pin.seriesTags : [];
+        const hasOfficialTopics = officialCharTags.length > 0 || officialSeriesTags.length > 0;
         const hasOfficial =
-          (Array.isArray(pin.characterTags) && pin.characterTags.length > 0) ||
-          (Array.isArray(pin.seriesTags) && pin.seriesTags.length > 0) ||
+          Boolean(pin.hasOfficialTags) ||
+          hasOfficialTopics ||
           (Array.isArray(pin.artistTags) && pin.artistTags.length > 0);
-        if (hasOfficial) {
+        if (hasOfficialTopics) {
           const addOfficial = (arr, multiplier) => {
-            if (!Array.isArray(arr)) return;
             arr.forEach((raw) => {
               const clean = String(raw || "").trim().toLowerCase();
               if (!clean || clean.length < 2 || clean === "original") return;
               tagCounts.set(clean, (tagCounts.get(clean) || 0) + weight * multiplier);
             });
           };
-          addOfficial(pin.characterTags, 2);
-          addOfficial(pin.seriesTags, 1.5);
+          addOfficial(officialCharTags, 2);
+          addOfficial(officialSeriesTags, 1.5);
           return;
         }
-        if (pin.title) {
+        if (!hasOfficial && pin.title) {
           const titleTag = pin.title.trim().toLowerCase().replace(/\s+/g, "_");
           if (titleTag && titleTag.length > 2 && this.isThematicTag(titleTag)) {
             tagCounts.set(titleTag, (tagCounts.get(titleTag) || 0) + weight * 2);
@@ -324,19 +328,16 @@ export class StorageUtils {
             if (!raw) return;
             const clean = raw.trim().toLowerCase();
             const m = clean.match(/^(.+)\(([^)]+)\)$/);
-            if (this.isThematicTag(clean)) {
+            if (m && this.isThematicTag(clean)) {
               tagCounts.set(clean, (tagCounts.get(clean) || 0) + weight);
-
-              if (m) {
-                const inner = m[2].trim();
-                const outer = m[1].replace(/_+$/, "").trim();
-                if (/^(series|game|anime|manga|novel)$/i.test(inner)) {
-                  if (outer.length >= 3 && this.isThematicTag(outer)) {
-                    tagCounts.set(outer, (tagCounts.get(outer) || 0) + weight);
-                  }
-                } else if (inner.length >= 3 && this.isThematicTag(inner)) {
-                  tagCounts.set(inner, (tagCounts.get(inner) || 0) + weight);
+              const inner = m[2].trim();
+              const outer = m[1].replace(/_+$/, "").trim();
+              if (/^(series|game|anime|manga|novel)$/i.test(inner)) {
+                if (outer.length >= 3 && this.isThematicTag(outer)) {
+                  tagCounts.set(outer, (tagCounts.get(outer) || 0) + weight);
                 }
+              } else if (inner.length >= 3 && this.isThematicTag(inner)) {
+                tagCounts.set(inner, (tagCounts.get(inner) || 0) + weight);
               }
             } else if (m) {
               const inner = m[2].trim();

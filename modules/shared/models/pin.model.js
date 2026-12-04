@@ -13,7 +13,9 @@ const decodeHtmlEntities = (str) => {
 };
 
 const isSafeHttpUrl = (url) => {
-  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  return trimmed.length > 0 && trimmed.length <= 1024 && /^https?:\/\//i.test(trimmed);
 };
 
 const normalizeTagList = (list) => {
@@ -60,6 +62,15 @@ export class PinModel {
     this.characterTags = normalizeTagList(data.characterTags || data.character_tags);
     this.seriesTags = normalizeTagList(data.seriesTags || data.series_tags);
     this.artistTags = normalizeTagList(data.artistTags || data.artist_tags);
+    this.hasOfficialTags = Boolean(
+      data.hasOfficialTags ||
+      Array.isArray(data.character_tags) ||
+      Array.isArray(data.series_tags) ||
+      Array.isArray(data.artist_tags) ||
+      this.characterTags.length > 0 ||
+      this.seriesTags.length > 0 ||
+      this.artistTags.length > 0
+    );
     if (this.tags.length === 0 && this.title && !this.title.includes("Illustration by") && this.title !== "Digital Illustration") {
       const matchSeries = this.title.match(/^(.+?)\s*\(([^)]+)\)$/);
       if (matchSeries) {
@@ -142,6 +153,9 @@ export class PinModel {
     }
     if (Array.isArray(this.artistTags) && this.artistTags.length > 0) {
       compact.artistTags = this.artistTags.slice(0, 4);
+    }
+    if (this.hasOfficialTags) {
+      compact.hasOfficialTags = true;
     }
     return compact;
   }
@@ -351,6 +365,7 @@ export class PinModel {
       characterTags,
       seriesTags,
       artistTags,
+      hasOfficialTags: hasOfficialCategories,
       author: authorName,
       authorHref: isSafeHttpUrl(authorHref) ? authorHref : `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`,
       source: isSafeHttpUrl(authorHref) && domain === "pixiv.net" ? authorHref : (isSafeHttpUrl(src) ? src : (isSafeHttpUrl(authorHref) ? authorHref : `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`)),
