@@ -12,6 +12,8 @@ export class ExploreService {
     this.memoryCache = null;
     this.memoryCacheTimestamp = 0;
     this.pendingPromise = null;
+    this.pendingForcePromise = null;
+    this.pendingRefillPromise = null;
     this.ideasMemoryCache = null;
     this.ideasMemoryTimestamp = 0;
     try {
@@ -29,43 +31,85 @@ export class ExploreService {
     } catch {}
   }
 
-  async getExploreData(forceRefresh = false) {
+  async getExploreData(forceRefresh = false, options = {}) {
+    const allowClientRefill = options.allowClientRefill !== false;
+    const runRefill = (sourceData) => {
+      if (!this.pendingRefillPromise) {
+        const refillPromise = this.sanitizeExploreData(sourceData, { allowClientRefill: true })
+          .then((sanitized) => {
+            if (this.isSanitized(sanitized)) {
+              this.saveStoredCache(sanitized);
+            } else {
+              this.memoryCacheTimestamp = Date.now();
+            }
+            this.memoryCache = sanitized;
+            return sanitized;
+          })
+          .finally(() => {
+            if (this.pendingRefillPromise === refillPromise) {
+              this.pendingRefillPromise = null;
+            }
+          });
+        this.pendingRefillPromise = refillPromise;
+      }
+      return this.pendingRefillPromise;
+    };
+
     if (!forceRefresh) {
       const cached = this.getStoredCache();
       if (cached) {
-        if (this.isSanitized(cached)) {
+        if (this.isSanitized(cached) || !allowClientRefill) {
           this.memoryCache = cached;
           return cached;
         }
-        const sanitized = await this.sanitizeExploreData(cached);
-        this.saveStoredCache(sanitized);
-        this.memoryCache = sanitized;
-        return sanitized;
+        return runRefill(cached);
       }
     }
 
-    if (forceRefresh || !this.pendingPromise) {
+    if (forceRefresh && !this.pendingForcePromise) {
+      this.pendingPromise = null;
+    }
+
+    if (!this.pendingPromise) {
       const requestPromise = this.fetchExploreData()
-        .then(async (data) => {
-          if (this.isValidPayload(data)) {
-            const sanitized = await this.sanitizeExploreData(data);
-            this.saveStoredCache(sanitized);
-            this.memoryCache = sanitized;
-            return sanitized;
-          }
-          return this.memoryCache || this.getStoredCache() || data;
-        })
-        .catch(() => {
-          return this.memoryCache || this.getStoredCache() || { boards: [], popularSections: [] };
-        })
+        .catch(() => ({ boards: [], popularSections: [] }))
         .finally(() => {
           if (this.pendingPromise === requestPromise) {
             this.pendingPromise = null;
           }
+          if (this.pendingForcePromise === requestPromise) {
+            this.pendingForcePromise = null;
+          }
         });
       this.pendingPromise = requestPromise;
+      if (forceRefresh) {
+        this.pendingForcePromise = requestPromise;
+      }
     }
-    return this.pendingPromise;
+
+    const data = await this.pendingPromise;
+    if (!this.isValidPayload(data)) {
+      return this.memoryCache || this.getStoredCache() || data;
+    }
+
+    if (this.isSanitized(data)) {
+      this.saveStoredCache(data);
+      this.memoryCache = data;
+      return data;
+    }
+
+    if (!allowClientRefill) {
+      const sanitized = await this.sanitizeExploreData(data, { allowClientRefill: false });
+      if (this.isSanitized(sanitized)) {
+        this.saveStoredCache(sanitized);
+      } else {
+        this.memoryCacheTimestamp = Date.now();
+      }
+      this.memoryCache = sanitized;
+      return sanitized;
+    }
+
+    return runRefill(data);
   }
 
   getStoredCache() {
@@ -199,7 +243,7 @@ export class ExploreService {
     const userCandidates = userTasteTags;
     for (const term of userCandidates) {
       const clean = (term || "").trim();
-      if (!clean || /^\(?series\)?$/i.test(clean)) continue;
+      if (!clean || /^\(?series\)?$/i.test(clean) || !StorageUtils.isThematicTag(clean)) continue;
       const q = clean.replace(/\s+/g, "_").toLowerCase();
       if (usedQueries.has(q)) continue;
       if ([...usedQueries].some((existing) => existing.split("_").includes(q) || q.split("_").includes(existing))) continue;
@@ -404,8 +448,9 @@ export class ExploreService {
     return arr;
   }
 
-  async sanitizeExploreData(data) {
+  async sanitizeExploreData(data, options = {}) {
     if (!data || !Array.isArray(data.boards)) return data;
+    const allowClientRefill = options.allowClientRefill !== false;
     const boards = data.boards;
     const rawSections = Array.isArray(data.popularSections) ? data.popularSections : [];
 
@@ -427,12 +472,16 @@ export class ExploreService {
     });
 
     const targetCount = Math.max(6, rawSections.length);
-    if (validSections.length < targetCount) {
+    const skipRefillForSlowNet = NetworkService.isSlowNetwork() && validSections.length >= 2;
+    if (allowClientRefill && !skipRefillForSlowNet && validSections.length < targetCount) {
       const candidates = await this.getReplacementCandidates(existingBoardKeys, seenSectionKeys);
       let cursor = 0;
-      while (validSections.length < targetCount && cursor < candidates.length && cursor < 18) {
-        const batch = candidates.slice(cursor, cursor + 3);
+      let batchesRun = 0;
+      const maxBatches = NetworkService.isMediumOrSlowLatency() ? 1 : 2;
+      while (validSections.length < targetCount && cursor < candidates.length && batchesRun < maxBatches) {
+        const batch = candidates.slice(cursor, cursor + 2);
         cursor += batch.length;
+        batchesRun += 1;
         const settled = await Promise.allSettled(
           batch.map((candTag) => {
             const page = Math.floor(Math.random() * 3) + 1;
@@ -499,7 +548,8 @@ export class ExploreService {
       const randomPage = Math.floor(Math.random() * 25) + 1;
       const adaptiveTimeout = Math.max(6000, NetworkService.getAdaptiveConfig().timeoutMs);
       const res = await HttpService.fetchWithTimeout(`${API_CONFIG.safebooruProxyEndpoint}?tags=&page=${randomPage}&limit=50`, {
-        timeoutMs: adaptiveTimeout
+        timeoutMs: adaptiveTimeout,
+        trackNetwork: false
       });
       if (res.ok) {
         const posts = await res.json();
@@ -544,22 +594,27 @@ export class ExploreService {
 
     const collectPinPersonalTags = (pinList) => {
       pinList.forEach((p) => {
+        const officialCharTags = Array.isArray(p.characterTags) ? p.characterTags : [];
+        const officialSeriesTags = Array.isArray(p.seriesTags) ? p.seriesTags : [];
+        const hasOfficialTopics = officialCharTags.length > 0 || officialSeriesTags.length > 0;
         const hasOfficial =
-          (Array.isArray(p.characterTags) && p.characterTags.length > 0) ||
-          (Array.isArray(p.seriesTags) && p.seriesTags.length > 0) ||
+          Boolean(p.hasOfficialTags) ||
+          hasOfficialTopics ||
           (Array.isArray(p.artistTags) && p.artistTags.length > 0);
-        if (hasOfficial) {
-          for (const t of [...(p.characterTags || []), ...(p.seriesTags || [])]) {
+        if (hasOfficialTopics) {
+          for (const t of [...officialCharTags, ...officialSeriesTags]) {
             const clean = String(t || "").trim().toLowerCase();
             if (clean.length >= 3 && clean !== "original") rawPersonal.push(clean);
           }
           return;
         }
-        if (p.title) rawPersonal.push(p.title);
+        if (!hasOfficial && p.title) rawPersonal.push(p.title);
         if (Array.isArray(p.tags)) {
           p.tags.forEach((t) => {
             const raw = typeof t === "string" ? t : t.query || t.label;
-            if (StorageUtils.isThematicTag(raw)) rawPersonal.push(raw);
+            if (raw && raw.includes("(") && raw.includes(")") && StorageUtils.isThematicTag(raw)) {
+              rawPersonal.push(raw);
+            }
           });
         }
       });
@@ -583,7 +638,8 @@ export class ExploreService {
       const fetchPosts = async (targetPage) => {
         const adaptiveTimeout = Math.max(6000, NetworkService.getAdaptiveConfig().timeoutMs);
         const res = await HttpService.fetchWithTimeout(`${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(tag)}&page=${targetPage}&limit=16`, {
-          timeoutMs: adaptiveTimeout
+          timeoutMs: adaptiveTimeout,
+          trackNetwork: false
         });
         if (!res.ok) return [];
         const data = await res.json();
