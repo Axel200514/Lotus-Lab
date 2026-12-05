@@ -121,16 +121,33 @@ export class PinCardComponent {
     let isUpgraded = false;
     let upgradeRetries = 0;
     let retryTimer = null;
+    let collapseTimer = null;
     let retryBtn = null;
     let hiResEl = null;
     let observer = null;
     let tryUpgrade = null;
 
+    const clearCollapseTimer = () => {
+      if (collapseTimer) {
+        clearTimeout(collapseTimer);
+        this.retryTimers.delete(collapseTimer);
+        collapseTimer = null;
+      }
+    };
+
     const clearPendingRetryTimer = () => {
+      clearCollapseTimer();
       if (retryTimer) {
         clearTimeout(retryTimer);
         this.retryTimers.delete(retryTimer);
         retryTimer = null;
+      }
+    };
+
+    img._promoteToEager = () => {
+      if (!isBaseLoaded && img.loading === "lazy") {
+        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+        img.loading = "eager";
       }
     };
 
@@ -221,7 +238,8 @@ export class PinCardComponent {
         attachObserver();
         baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
         const retrySrc = uniqueSources[0] || "";
-        if (retrySrc && img.getAttribute("src") === retrySrc) {
+        const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : img.src;
+        if (retrySrc && currentAttrSrc === retrySrc) {
           img.removeAttribute("src");
           retryTimer = setTimeout(() => {
             this.retryTimers.delete(retryTimer);
@@ -294,6 +312,33 @@ export class PinCardComponent {
             } else {
               hiRes.classList.add("loaded");
             }
+            clearCollapseTimer();
+            collapseTimer = setTimeout(() => {
+              this.retryTimers.delete(collapseTimer);
+              collapseTimer = null;
+              if (card.isConnected && img.isConnected && hiRes.isConnected && hiRes.complete && hiRes.naturalWidth > 0) {
+                const finishCollapse = () => {
+                  if (typeof img.decode !== "function" || (img.isConnected && img.complete && img.naturalWidth > 0)) {
+                    if (hiRes.isConnected) {
+                      hiRes.remove();
+                    }
+                    if (hiResEl === hiRes) {
+                      hiResEl = null;
+                    }
+                  }
+                };
+                img.src = hiRes.src;
+                if (typeof img.decode === "function") {
+                  img.decode().then(finishCollapse, finishCollapse);
+                } else {
+                  finishCollapse();
+                }
+              }
+            }, 300);
+            if (collapseTimer && typeof collapseTimer.unref === "function") {
+              collapseTimer.unref();
+            }
+            this.retryTimers.add(collapseTimer);
             done();
           };
 
@@ -354,7 +399,8 @@ export class PinCardComponent {
         NetworkService.measureAndRecordImageLoad(
           img.currentSrc || img.src || "",
           baseLoadStartedAt,
-          img.loading === "eager"
+          img.loading === "eager",
+          shouldLoadDirectSample
         );
       }
       notifyBaseSettled();
@@ -378,10 +424,30 @@ export class PinCardComponent {
     img.addEventListener("load", () => onImageLoaded(false));
 
     img.addEventListener("error", () => {
+      if (isUpgraded) return;
       sourceIndex++;
       if (sourceIndex < uniqueSources.length) {
-        img.src = uniqueSources[sourceIndex];
+        const nextSrc = uniqueSources[sourceIndex];
+        if (sourceIndex === uniqueSources.length - 1 && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+          clearPendingRetryTimer();
+          retryTimer = setTimeout(() => {
+            this.retryTimers.delete(retryTimer);
+            retryTimer = null;
+            if (img.isConnected && !isBaseLoaded) {
+              img.src = nextSrc;
+            }
+          }, 600);
+          if (retryTimer && typeof retryTimer.unref === "function") {
+            retryTimer.unref();
+          }
+          this.retryTimers.add(retryTimer);
+        } else {
+          img.src = nextSrc;
+        }
       } else {
+        if (typeof NetworkService.recordImageError === "function") {
+          NetworkService.recordImageError();
+        }
         notifyBaseSettled();
         cleanupObserver();
         img.classList.add("loaded", "error");

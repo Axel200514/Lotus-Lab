@@ -16,6 +16,7 @@ export class PinListComponent {
     this.renderedPins = [];
     this.batchSeq = 0;
     this.lastBatchStats = { id: 0, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
+    this.lastBatchImages = [];
     this.batchReadyTimer = null;
     this.initColumns();
   }
@@ -65,9 +66,23 @@ export class PinListComponent {
     }
   }
 
+  promoteUnsettledCards() {
+    if (!Array.isArray(this.lastBatchImages) || this.lastBatchImages.length === 0) return;
+    for (const img of this.lastBatchImages) {
+      if (img && img.isConnected && img.loading === "lazy" && !(img.complete && img.naturalWidth > 0)) {
+        if (typeof img._promoteToEager === "function") {
+          img._promoteToEager();
+        } else {
+          img.loading = "eager";
+        }
+      }
+    }
+  }
+
   clear() {
     this.clearBatchReadyTimer();
     this.lastBatchStats = { id: ++this.batchSeq, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
+    this.lastBatchImages = [];
     if (this.cardComponent && typeof this.cardComponent.disconnectAll === "function") {
       this.cardComponent.disconnectAll();
     }
@@ -189,6 +204,7 @@ export class PinListComponent {
       notifiedReady: false
     };
     this.lastBatchStats = batchStats;
+    this.lastBatchImages = [];
     let loopFinished = false;
 
     const notifyIfReady = () => {
@@ -243,6 +259,11 @@ export class PinListComponent {
           notifyIfReady();
         }
       });
+
+      const cardImg = cardNode && typeof cardNode.querySelector === "function" ? cardNode.querySelector(".pin-image") : null;
+      if (cardImg) {
+        this.lastBatchImages.push(cardImg);
+      }
 
       let shortest = 0;
       for (let i = 1; i < this.columns.length; i++) {

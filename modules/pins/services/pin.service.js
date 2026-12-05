@@ -934,6 +934,7 @@ export class PinService {
     };
 
     const triedTags = new Set();
+    let hadTransientError = false;
 
     const fetchTag = async (tag) => {
       if (signal && signal.aborted) return [];
@@ -950,7 +951,7 @@ export class PinService {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (signal && signal.aborted) return [];
         try {
-          const res = await HttpService.fetchWithTimeout(url, { timeoutMs: relatedTimeoutMs, signal, trackNetwork: false });
+          const res = await HttpService.fetchWithTimeout(url, { timeoutMs: relatedTimeoutMs, signal });
           if (res.ok) {
             const text = await res.text();
             const safeText = (text || "").trim();
@@ -965,7 +966,7 @@ export class PinService {
               const list = Array.isArray(data) ? data : [];
               if (list.length === 0 && (!signal || !signal.aborted)) {
                 this.markTagExhausted(clean, Math.max(0, page - 1));
-              } else if (list.length < fetchAmount && (!signal || !signal.aborted)) {
+              } else if (list.length <= Math.floor(fetchAmount * 0.5) && (!signal || !signal.aborted)) {
                 this.markTagExhausted(clean, page);
               }
               return list;
@@ -973,16 +974,19 @@ export class PinService {
             return [];
           }
           const contentType = (res.headers?.get("content-type") || "").toLowerCase();
-          const isTransient404 = res.status === 404 && !contentType.includes("application/json");
+          const isTransient404 = res.status === 404 && contentType.includes("text/html");
           const isTransient = res.status === 503 || res.status === 429 || res.status >= 500 || isTransient404;
           if (isTransient) {
             if (attempt === 0 && (!signal || !signal.aborted)) {
               await new Promise((resolve) => setTimeout(resolve, 450));
               continue;
             }
+            if (!signal || !signal.aborted) {
+              hadTransientError = true;
+            }
             return [];
           }
-          if (res.status === 404 && contentType.includes("application/json") && (!signal || !signal.aborted)) {
+          if (res.status === 404 && (!signal || !signal.aborted)) {
             this.markTagExhausted(clean, Math.max(0, page - 1));
           }
           return [];
@@ -992,6 +996,7 @@ export class PinService {
             await new Promise((resolve) => setTimeout(resolve, 450));
             continue;
           }
+          hadTransientError = true;
         }
       }
       return [];
@@ -1067,7 +1072,7 @@ export class PinService {
           }
         }
       }
-      if (results.length === 0) {
+      if (results.length === 0 && !hadTransientError) {
         const fallbackLimit = Math.max(18, limit * 2);
         const feedData = await this.executeSafebooruFetch("", page, fallbackLimit, 1, signal);
         appendUniquePins(feedData);
@@ -1076,6 +1081,8 @@ export class PinService {
 
     if (results.length > 0) {
       this.setCache(cacheKey, results);
+    } else if (hadTransientError && (!signal || !signal.aborted)) {
+      Object.defineProperty(results, "transientError", { value: true, enumerable: false });
     }
 
     return results;
