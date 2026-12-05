@@ -4,12 +4,15 @@ import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/servi
 import { ImageUpgradeQueue, canAutoUpgradeImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
 
 export class ExploreMainComponent {
-  constructor(container, onTopicSelect, service = null) {
+  constructor(container, onTopicSelect, service = null, options = {}) {
     this.container = container;
     this.onTopicSelect = onTopicSelect;
     this.service = service || new ExploreService();
+    this.onRenderStart = typeof options.onRenderStart === "function" ? options.onRenderStart : null;
+    this.onRenderComplete = typeof options.onRenderComplete === "function" ? options.onRenderComplete : null;
     this.observers = new Set();
     this.upgradeTriggers = new Set();
+    this.retryTimers = new Set();
     this.upgradeQueue = new ImageUpgradeQueue();
     this.renderSeq = 0;
     this.boardTemplate = document.getElementById("explore-board-card-template");
@@ -42,6 +45,10 @@ export class ExploreMainComponent {
     }
     this.observers.clear();
     this.upgradeTriggers.clear();
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
     this.upgradeQueue.reset();
   }
 
@@ -55,7 +62,8 @@ export class ExploreMainComponent {
 
   applyProgressiveImg(imgEl, thumbFallbacks, fullFallbacks = [], options = {}) {
     if (!imgEl) return;
-    imgEl.loading = "lazy";
+    const isSlow = NetworkService.isSlowNetwork();
+    imgEl.loading = options.eager && !isSlow ? "eager" : "lazy";
     imgEl.decoding = "async";
     imgEl.referrerPolicy = "no-referrer";
 
@@ -64,18 +72,30 @@ export class ExploreMainComponent {
       ? thumbFallbacks
       : uniqueFull.map((u) => deriveSafebooruThumbnailUrl(u) || u);
     const uniqueThumbs = [...new Set(derivedThumbs.filter(Boolean))];
-    const initialSources = uniqueThumbs.length > 0 ? uniqueThumbs : uniqueFull;
+    const initialSources = [...new Set([...uniqueThumbs, ...uniqueFull])];
 
     let idx = 0;
+    let loadStartedAt = 0;
     let isBaseLoaded = false;
+    let baseMeasured = false;
     let isIntersecting = false;
     let isQueued = false;
     let isUpgrading = false;
     let upgraded = false;
     let observer = null;
     let tryUpgrade = null;
+    let retryTimer = null;
+
+    const clearImgRetryTimer = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        this.retryTimers.delete(retryTimer);
+        retryTimer = null;
+      }
+    };
 
     const cleanupObserver = () => {
+      clearImgRetryTimer();
       if (tryUpgrade) {
         this.upgradeTriggers.delete(tryUpgrade);
       }
@@ -84,6 +104,34 @@ export class ExploreMainComponent {
         this.observers.delete(observer);
         observer = null;
       }
+    };
+
+    const attachObserver = () => {
+      if (observer || !hasDistinctUpgrade || !("IntersectionObserver" in window)) return;
+      const config = NetworkService.getAdaptiveConfig();
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!imgEl.isConnected) {
+            cleanupObserver();
+            return;
+          }
+          for (const entry of entries) {
+            isIntersecting = Boolean(entry.isIntersecting);
+            if (isIntersecting) {
+              if (!isBaseLoaded && imgEl.loading === "lazy") {
+                loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                imgEl.loading = "eager";
+              }
+              if (isBaseLoaded && canAutoUpgrade()) {
+                startUpgrade();
+              }
+            }
+          }
+        },
+        { rootMargin: config.cardRootMargin }
+      );
+      this.observers.add(observer);
+      observer.observe(imgEl);
     };
 
     const targetUpgradeUrl = uniqueFull[0] || "";
@@ -161,6 +209,16 @@ export class ExploreMainComponent {
 
     imgEl.onload = () => {
       isBaseLoaded = true;
+      if (!baseMeasured && idx === 0 && !upgraded) {
+        baseMeasured = true;
+        NetworkService.measureAndRecordImageLoad(
+          imgEl.currentSrc || imgEl.src || "",
+          loadStartedAt,
+          imgEl.loading === "eager",
+          false
+        );
+      }
+      imgEl.classList.remove("error");
       if (upgraded || !hasDistinctUpgrade) {
         cleanupObserver();
         return;
@@ -175,45 +233,58 @@ export class ExploreMainComponent {
       if (idx < initialSources.length) {
         imgEl.src = initialSources[idx];
       } else {
-        imgEl.onerror = null;
+        if (typeof NetworkService.recordImageError === "function") {
+          NetworkService.recordImageError();
+        }
+        imgEl.classList.add("error");
         cleanupObserver();
         if (typeof options.onExhausted === "function") {
-          options.onExhausted();
+          options.onExhausted(() => {
+            clearImgRetryTimer();
+            idx = 0;
+            isBaseLoaded = false;
+            baseMeasured = false;
+            isQueued = false;
+            isUpgrading = false;
+            upgraded = false;
+            if (hasDistinctUpgrade && tryUpgrade) {
+              this.upgradeTriggers.add(tryUpgrade);
+            }
+            imgEl.classList.remove("error");
+            attachObserver();
+            loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const retrySrc = initialSources[0] || "";
+            const currentAttrSrc = typeof imgEl.getAttribute === "function" ? imgEl.getAttribute("src") : null;
+            if (retrySrc && (currentAttrSrc === retrySrc || imgEl.src === retrySrc)) {
+              imgEl.removeAttribute("src");
+              retryTimer = setTimeout(() => {
+                this.retryTimers.delete(retryTimer);
+                retryTimer = null;
+                if (imgEl.isConnected) {
+                  imgEl.src = retrySrc;
+                }
+              }, 0);
+              if (retryTimer && typeof retryTimer.unref === "function") {
+                retryTimer.unref();
+              }
+              this.retryTimers.add(retryTimer);
+            } else {
+              imgEl.src = retrySrc;
+            }
+          });
         }
       }
     };
 
+    loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     imgEl.src = initialSources[0] || "";
 
     if (imgEl.complete && imgEl.naturalWidth > 0) {
       isBaseLoaded = true;
+      baseMeasured = true;
     }
 
-    if (hasDistinctUpgrade && "IntersectionObserver" in window) {
-      const config = NetworkService.getAdaptiveConfig();
-      observer = new IntersectionObserver(
-        (entries) => {
-          if (!imgEl.isConnected) {
-            cleanupObserver();
-            return;
-          }
-          for (const entry of entries) {
-            isIntersecting = Boolean(entry.isIntersecting);
-            if (isIntersecting) {
-              if (!isBaseLoaded && imgEl.loading === "lazy") {
-                imgEl.loading = "eager";
-              }
-              if (isBaseLoaded && canAutoUpgrade()) {
-                startUpgrade();
-              }
-            }
-          }
-        },
-        { rootMargin: config.cardRootMargin }
-      );
-      this.observers.add(observer);
-      observer.observe(imgEl);
-    }
+    attachObserver();
   }
 
   async render(forceRefresh = false) {
@@ -290,10 +361,53 @@ export class ExploreMainComponent {
     });
 
     if (currentSeq !== this.renderSeq) return false;
+    const hasBoards = Array.isArray(boards) && boards.length > 0;
+    if (!hasBoards && validSections.length === 0) {
+      fragment.appendChild(this.buildRetryEmptyState());
+      wrapper.appendChild(fragment);
+      this.container.textContent = "";
+      this.container.appendChild(wrapper);
+      return false;
+    }
     wrapper.appendChild(fragment);
     this.container.textContent = "";
     this.container.appendChild(wrapper);
-    return Array.isArray(boards) && boards.length > 0;
+    return hasBoards;
+  }
+
+  buildRetryEmptyState() {
+    const box = document.createElement("div");
+    box.className = "explore-error-state";
+
+    const title = document.createElement("h2");
+    title.className = "explore-error-title";
+    title.textContent = "Could not load Explore";
+
+    const desc = document.createElement("p");
+    desc.className = "explore-error-desc";
+    desc.textContent = "Check your connection and try loading trends again.";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "explore-retry-btn";
+    btn.textContent = "Retry";
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = "Loading...";
+      if (typeof this.onRenderStart === "function") {
+        this.onRenderStart();
+      }
+      const rendered = await this.render(true);
+      if (typeof this.onRenderComplete === "function") {
+        this.onRenderComplete(rendered);
+      }
+    });
+
+    box.appendChild(title);
+    box.appendChild(desc);
+    box.appendChild(btn);
+    return box;
   }
 
   refreshRecentSearches() {
@@ -374,7 +488,7 @@ export class ExploreMainComponent {
     const grid = clone.querySelector(".ideas-grid");
     const fragment = document.createDocumentFragment();
 
-    ideas.forEach((idea) => {
+    ideas.forEach((idea, idx) => {
       const cardClone = this.ideaCardTemplate.content.cloneNode(true);
       const card = cardClone.querySelector(".idea-card");
       const img = cardClone.querySelector(".idea-img");
@@ -383,7 +497,7 @@ export class ExploreMainComponent {
 
       const displayTitle = this.cleanText(idea.title);
       const ideaThumb = idea.thumbnailUrl || deriveSafebooruThumbnailUrl(idea.previewUrl) || idea.previewUrl;
-      this.applyProgressiveImg(img, [ideaThumb], [idea.previewUrl]);
+      this.applyProgressiveImg(img, [ideaThumb], [idea.previewUrl], { eager: idx < 5 });
       img.alt = displayTitle;
       title.textContent = displayTitle;
       badge.textContent = idea.badge || "Idea for you";
@@ -420,7 +534,7 @@ export class ExploreMainComponent {
 
     const boardsFragment = document.createDocumentFragment();
 
-    boards.forEach((board) => {
+    boards.forEach((board, idx) => {
       const clone = this.boardTemplate.content.cloneNode(true);
       const card = clone.querySelector(".board-card");
       const mainImg = clone.querySelector(".board-main-img");
@@ -435,13 +549,14 @@ export class ExploreMainComponent {
         : previews.map((u) => deriveSafebooruThumbnailUrl(u) || u);
 
       const displayTitle = this.cleanText(board.title);
-      this.applyProgressiveImg(mainImg, [thumbs[0], thumbs[1], thumbs[2]], [previews[0], previews[1], previews[2]]);
+      const isTopBoard = idx < 4;
+      this.applyProgressiveImg(mainImg, [thumbs[0], thumbs[1], thumbs[2]], [previews[0], previews[1], previews[2]], { eager: isTopBoard });
       mainImg.alt = displayTitle;
 
-      this.applyProgressiveImg(sub1, [thumbs[1], thumbs[0], thumbs[2]], [previews[1], previews[0], previews[2]]);
+      this.applyProgressiveImg(sub1, [thumbs[1], thumbs[0], thumbs[2]], [previews[1], previews[0], previews[2]], { eager: isTopBoard });
       sub1.alt = displayTitle;
 
-      this.applyProgressiveImg(sub2, [thumbs[2], thumbs[0], thumbs[1]], [previews[2], previews[0], previews[1]]);
+      this.applyProgressiveImg(sub2, [thumbs[2], thumbs[0], thumbs[1]], [previews[2], previews[0], previews[1]], { eager: isTopBoard });
       sub2.alt = displayTitle;
 
       bTitle.textContent = displayTitle;
@@ -499,10 +614,20 @@ export class ExploreMainComponent {
       img.height = h || 320;
       img.alt = item.title;
       this.applyProgressiveImg(img, [thumbSrc], [src], {
-        onExhausted: () => {
-          if (wrapper && wrapper.parentNode) {
-            wrapper.remove();
-          }
+        onExhausted: (retryFn) => {
+          if (!wrapper || !wrapper.isConnected || wrapper.querySelector(".popular-thumb-retry")) return;
+          const retryBtn = document.createElement("button");
+          retryBtn.type = "button";
+          retryBtn.className = "popular-thumb-retry";
+          retryBtn.textContent = "Retry";
+          retryBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            retryBtn.remove();
+            if (typeof retryFn === "function") {
+              retryFn();
+            }
+          });
+          wrapper.appendChild(retryBtn);
         }
       });
 
