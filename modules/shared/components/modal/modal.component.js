@@ -43,6 +43,9 @@ export class ModalComponent {
     this.relatedUpgradeQueue = new ImageUpgradeQueue();
     this.relatedScrollTimer = null;
     this.pendingRelatedPrefetch = false;
+    this.relatedErrorCooldownUntil = 0;
+    this.relatedRetryBox = null;
+    this.relatedRetryTimers = new Set();
     this.renderedRelatedPins = [];
 
     this.backdrop = document.getElementById("pin-modal");
@@ -99,7 +102,54 @@ export class ModalComponent {
     }
     this.relatedObservers.clear();
     this.relatedUpgradeTriggers.clear();
+    for (const timer of this.relatedRetryTimers) {
+      clearTimeout(timer);
+    }
+    this.relatedRetryTimers.clear();
     this.relatedUpgradeQueue.reset();
+  }
+
+  hideRelatedRetryBox() {
+    if (this.relatedRetryBox && this.relatedRetryBox.parentNode) {
+      this.relatedRetryBox.remove();
+    }
+    this.relatedRetryBox = null;
+  }
+
+  showRelatedRetryBox() {
+    if (!this.relatedContainer) return;
+    this.relatedContainer.classList.remove("d-none");
+    if (this.relatedRetryBox && this.relatedRetryBox.isConnected) return;
+    const box = document.createElement("div");
+    box.className = "modal-related-retry";
+
+    const msg = document.createElement("span");
+    msg.className = "modal-related-retry-text";
+    msg.textContent = "Could not load more suggestions";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "modal-related-retry-action";
+    btn.textContent = "Retry";
+    btn.addEventListener("click", () => {
+      if (!this.activePin || this.isLoadingRelated) return;
+      this.hideRelatedRetryBox();
+      this.relatedErrorCooldownUntil = 0;
+      const isInitialRetry = this.renderedRelatedPins.length === 0;
+      if (!isInitialRetry) {
+        this.relatedPage += 1;
+      }
+      this.loadRelatedPins(this.activePin, isInitialRetry, false, null, { keepContainerVisible: true });
+    });
+
+    box.appendChild(msg);
+    box.appendChild(btn);
+    if (this.sentinel && this.sentinel.parentNode === this.relatedContainer) {
+      this.relatedContainer.insertBefore(box, this.sentinel);
+    } else {
+      this.relatedContainer.appendChild(box);
+    }
+    this.relatedRetryBox = box;
   }
 
   clearRelatedScrollTimer() {
@@ -228,7 +278,9 @@ export class ModalComponent {
         if (remaining < threshold) {
           if (this.isLoadingRelated) {
             this.pendingRelatedPrefetch = true;
-            if (this.relatedLoader) {
+            this.relatedErrorCooldownUntil = 0;
+      this.hideRelatedRetryBox();
+      if (this.relatedLoader) {
               this.relatedLoader.classList.remove("d-none");
             }
           } else {
@@ -322,7 +374,9 @@ export class ModalComponent {
           }
           if (this.isLoadingRelated) {
             this.pendingRelatedPrefetch = true;
-            if (this.relatedLoader) {
+            this.relatedErrorCooldownUntil = 0;
+      this.hideRelatedRetryBox();
+      if (this.relatedLoader) {
               this.relatedLoader.classList.remove("d-none");
             }
             return;
@@ -524,10 +578,12 @@ export class ModalComponent {
       }
     };
 
+    let fullPreloadStarted = false;
     const preloadFullIfAllowed = (loadedUrl) => {
-      if (!pin.fullUrl || pin.fullUrl === loadedUrl) return;
+      if (fullPreloadStarted || !pin.fullUrl || pin.fullUrl === loadedUrl) return;
       const liveConfig = NetworkService.getAdaptiveConfig();
       if (!liveConfig.preloadFullInModal || NetworkService.isSlowNetwork()) return;
+      fullPreloadStarted = true;
       const nativeImg = new Image();
       nativeImg.referrerPolicy = "no-referrer";
       nativeImg.onload = () => {
@@ -538,57 +594,84 @@ export class ModalComponent {
       nativeImg.src = pin.fullUrl;
     };
 
-    const startSampleFromThumb = () => {
-      const sampleImg = new Image();
+    const startSampleFromThumb = (existingSampleImg = null) => {
+      const sampleImg = existingSampleImg || new Image();
       sampleImg.referrerPolicy = "no-referrer";
       const sampleStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       sampleImg.onload = () => {
-        NetworkService.measureAndRecordImageLoad(sampleCandidate, sampleStartedAt, true);
-        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
-          this.img.src = sampleCandidate;
-          hideSpinner();
-          preloadFullIfAllowed(sampleCandidate);
+        if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
+          return;
         }
+        NetworkService.measureAndRecordImageLoad(sampleCandidate, sampleStartedAt, true, true);
+        this.img.src = sampleCandidate;
+        hideSpinner();
+        preloadFullIfAllowed(sampleCandidate);
       };
       sampleImg.onerror = () => {
-        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
-          if (pin.fullUrl && pin.fullUrl !== sampleCandidate && !NetworkService.isSlowNetwork()) {
-            const fallbackImg = new Image();
-            fallbackImg.referrerPolicy = "no-referrer";
-            fallbackImg.onload = () => {
-              if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
-                this.img.src = pin.fullUrl;
-                hideSpinner();
-              }
-            };
-            fallbackImg.onerror = () => hideSpinner();
-            fallbackImg.src = pin.fullUrl;
-            return;
-          }
-          hideSpinner();
+        if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
+          return;
         }
+        if (typeof NetworkService.recordImageError === "function") {
+          NetworkService.recordImageError();
+        }
+        if (pin.fullUrl && pin.fullUrl !== sampleCandidate && !NetworkService.isSlowNetwork()) {
+          const fallbackImg = new Image();
+          fallbackImg.referrerPolicy = "no-referrer";
+          fallbackImg.onload = () => {
+            if (this.isOpen && this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
+              this.img.src = pin.fullUrl;
+              hideSpinner();
+            }
+          };
+          fallbackImg.onerror = () => hideSpinner();
+          fallbackImg.src = pin.fullUrl;
+          return;
+        }
+        hideSpinner();
       };
-      sampleImg.src = sampleCandidate;
+      if (!existingSampleImg) {
+        sampleImg.src = sampleCandidate;
+      }
     };
 
     if (thumbCandidate && sampleCandidate && thumbCandidate !== sampleCandidate) {
-      this.img.onload = () => {
-        if (this.modalRenderSeq !== renderSeq) return;
-        hideSpinner();
-      };
-      this.img.onerror = () => {
-        if (this.modalRenderSeq !== renderSeq) return;
-        if (this.img.src !== sampleCandidate) {
-          this.img.src = sampleCandidate;
-        } else {
+      const sampleProbe = new Image();
+      sampleProbe.referrerPolicy = "no-referrer";
+      sampleProbe.src = sampleCandidate;
+      if (sampleProbe.complete && sampleProbe.naturalWidth > 0) {
+        this.img.onload = () => {
+          if (this.modalRenderSeq !== renderSeq) return;
+          hideSpinner();
+          preloadFullIfAllowed(sampleCandidate);
+        };
+        this.img.onerror = () => {
+          if (this.modalRenderSeq !== renderSeq) return;
+          hideSpinner();
+        };
+        this.img.src = sampleCandidate;
+        if (this.img.complete && this.img.naturalWidth > 0) {
+          hideSpinner();
+          preloadFullIfAllowed(sampleCandidate);
+        }
+      } else {
+        this.img.onload = () => {
+          if (this.modalRenderSeq !== renderSeq) return;
+          hideSpinner();
+        };
+        this.img.onerror = () => {
+          if (this.modalRenderSeq !== renderSeq) return;
+          if (this.img.src !== sampleCandidate) {
+            this.img.src = sampleCandidate;
+          } else {
+            hideSpinner();
+          }
+        };
+        this.img.src = thumbCandidate;
+        if (this.img.complete && this.img.naturalWidth > 0) {
           hideSpinner();
         }
-      };
-      this.img.src = thumbCandidate;
-      if (this.img.complete && this.img.naturalWidth > 0) {
-        hideSpinner();
+        startSampleFromThumb(sampleProbe);
       }
-      startSampleFromThumb();
     } else {
       const primarySources = config.isDataSaver
         ? [thumbCandidate, sampleCandidate, pin.previewUrl, pin.fullUrl].filter(Boolean)
@@ -687,6 +770,8 @@ export class ModalComponent {
     this.hasMoreRelated = true;
     this.renderedRelatedPins = [];
     this.pendingRelatedPrefetch = false;
+    this.relatedErrorCooldownUntil = 0;
+    this.hideRelatedRetryBox();
     this.disconnectRelatedObservers();
     this.loadRelatedPins(pin, true, false, restoreScrollTop);
     if (typeof restoreScrollTop !== "number" || restoreScrollTop <= 0) {
@@ -991,7 +1076,7 @@ export class ModalComponent {
     this.renderedRelatedPins.push(...pins);
   }
 
-  async loadRelatedPins(pin, isInitial = true, isSilent = false, restoreScrollTop = null) {
+  async loadRelatedPins(pin, isInitial = true, isSilent = false, restoreScrollTop = null, options = {}) {
     if (!this.relatedGrid) return;
     if (isInitial) {
       if (this.relatedAbortController) {
@@ -1009,7 +1094,9 @@ export class ModalComponent {
         if (cached && Array.isArray(cached.pins) && cached.pins.length > 0) {
           this.relatedSeq = (this.relatedSeq || 0) + 1;
           this.isLoadingRelated = false;
-          if (this.relatedLoader) {
+          this.relatedErrorCooldownUntil = 0;
+      this.hideRelatedRetryBox();
+      if (this.relatedLoader) {
             this.relatedLoader.classList.add("d-none");
           }
           this.relatedPage = cached.page;
@@ -1043,7 +1130,7 @@ export class ModalComponent {
       this.relatedPage = 1;
       this.hasMoreRelated = true;
       this.emptyRelatedRetries = 0;
-      if (this.relatedContainer) {
+      if (this.relatedContainer && !options.keepContainerVisible) {
         this.relatedContainer.classList.add("d-none");
       }
       if (this.scrollCue) {
@@ -1067,7 +1154,7 @@ export class ModalComponent {
         .filter(Boolean);
       const excludeForFetch = new Set([...this.renderedRelatedIds, ...stackIds]);
       const relatedLimit = NetworkService.getAdaptiveConfig().maxRelatedLimit;
-      const related = await this.fetchRelatedPins(pin, this.relatedPage, relatedLimit, excludeForFetch, signal);
+      const rawResult = await this.fetchRelatedPins(pin, this.relatedPage, relatedLimit, excludeForFetch, signal);
       if (currentSeq !== this.relatedSeq || !this.isOpen || (this.activePin && this.activePin.id !== pin.id)) {
         const staleEntry = this.relatedCache.get(pin.id);
         if (staleEntry && staleEntry.pins.length === 0) {
@@ -1075,8 +1162,25 @@ export class ModalComponent {
         }
         return;
       }
-      if (!Array.isArray(related) || related.length === 0) {
+      const related = Array.isArray(rawResult)
+        ? rawResult
+        : (Array.isArray(rawResult?.pins) ? rawResult.pins : []);
+      const isTransientFailure = Boolean(rawResult && rawResult.transientError === true);
+
+      if (related.length === 0 && isTransientFailure) {
+        if (!isInitial) {
+          this.relatedPage = Math.max(1, this.relatedPage - 1);
+        }
+        this.hasMoreRelated = true;
+        this.pendingRelatedPrefetch = false;
+        this.relatedErrorCooldownUntil = Date.now() + 2000;
+        this.showRelatedRetryBox();
+        return;
+      }
+
+      if (related.length === 0) {
         this.hasMoreRelated = false;
+        this.hideRelatedRetryBox();
         const entry = this.relatedCache.get(pin.id);
         if (entry) {
           if (entry.pins.length === 0) {
@@ -1119,7 +1223,8 @@ export class ModalComponent {
 
       if (uniqueRelated.length === 0) {
         this.emptyRelatedRetries = (this.emptyRelatedRetries || 0) + 1;
-        if (this.emptyRelatedRetries < 2) {
+        const maxEmptyRetries = this.renderedRelatedPins.length > 0 ? 3 : 2;
+        if (this.emptyRelatedRetries < maxEmptyRetries) {
           this.relatedPage += 1;
           return this.loadRelatedPins(pin, false, isSilent, restoreScrollTop);
         }
@@ -1143,6 +1248,7 @@ export class ModalComponent {
         return;
       }
       this.emptyRelatedRetries = 0;
+      this.hideRelatedRetryBox();
 
       if (this.relatedContainer) {
         this.relatedContainer.classList.remove("d-none");
@@ -1169,21 +1275,21 @@ export class ModalComponent {
         });
       }
     } catch {
-      if (currentSeq === this.relatedSeq) {
-        this.hasMoreRelated = false;
-        const entry = this.relatedCache.get(pin.id);
-        if (entry) {
-          if (entry.pins.length === 0) {
-            this.relatedCache.delete(pin.id);
-          } else {
-            entry.hasMore = false;
-          }
+      if (currentSeq === this.relatedSeq && (!signal || !signal.aborted)) {
+        if (!isInitial) {
+          this.relatedPage = Math.max(1, this.relatedPage - 1);
         }
+        this.hasMoreRelated = true;
+        this.pendingRelatedPrefetch = false;
+        this.relatedErrorCooldownUntil = Date.now() + 2000;
+        this.showRelatedRetryBox();
       }
     } finally {
       if (currentSeq === this.relatedSeq) {
         this.isLoadingRelated = false;
-        if (this.relatedLoader) {
+        this.relatedErrorCooldownUntil = 0;
+      this.hideRelatedRetryBox();
+      if (this.relatedLoader) {
           this.relatedLoader.classList.add("d-none");
         }
         if (this.pendingRelatedPrefetch) {
@@ -1264,7 +1370,9 @@ export class ModalComponent {
     }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
+    this.hideRelatedRetryBox();
     this.pendingRelatedPrefetch = false;
+    this.relatedErrorCooldownUntil = 0;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
     this.renderedRelatedHashes.clear();
@@ -1317,7 +1425,9 @@ export class ModalComponent {
     }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
+    this.hideRelatedRetryBox();
     this.pendingRelatedPrefetch = false;
+    this.relatedErrorCooldownUntil = 0;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
     this.renderedRelatedHashes.clear();
