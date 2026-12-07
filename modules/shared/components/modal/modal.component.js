@@ -38,14 +38,22 @@ export class ModalComponent {
     this.relatedCols = [];
     this.colHeights = [];
     this.sentinelObserver = null;
+    this.currentSentinelRootMargin = null;
     this.relatedObservers = new Set();
     this.relatedUpgradeTriggers = new Set();
     this.relatedUpgradeQueue = new ImageUpgradeQueue();
     this.relatedScrollTimer = null;
     this.pendingRelatedPrefetch = false;
+    this.deferredSentinelTrigger = false;
     this.relatedErrorCooldownUntil = 0;
     this.relatedRetryBox = null;
     this.relatedRetryTimers = new Set();
+    this.relatedBatchSeq = 0;
+    this.lastRelatedBatchStats = { id: 0, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
+    this.lastRelatedBatchImages = [];
+    this.relatedBatchReadyTimer = null;
+    this.waitingForRelatedVisualGate = false;
+    this.lastRelatedFetchCompletedAt = 0;
     this.renderedRelatedPins = [];
 
     this.backdrop = document.getElementById("pin-modal");
@@ -159,8 +167,75 @@ export class ModalComponent {
     }
   }
 
+  clearRelatedBatchReadyTimer() {
+    if (this.relatedBatchReadyTimer) {
+      clearTimeout(this.relatedBatchReadyTimer);
+      this.relatedBatchReadyTimer = null;
+    }
+  }
+
+  resetRelatedBatchGate() {
+    this.clearRelatedBatchReadyTimer();
+    this.lastRelatedBatchStats = { id: ++this.relatedBatchSeq, total: 0, settled: 0, renderedAt: 0, notifiedReady: true };
+    this.lastRelatedBatchImages = [];
+    this.waitingForRelatedVisualGate = false;
+    this.lastRelatedFetchCompletedAt = 0;
+  }
+
+  isRelatedBatchVisualReady() {
+    const stats = this.lastRelatedBatchStats;
+    if (!stats || stats.total === 0 || stats.notifiedReady) return true;
+    const config = NetworkService.getAdaptiveConfig();
+    const minRatio = typeof config.visualGateMinRatio === "number" ? config.visualGateMinRatio : 0.65;
+    const maxWaitMs = typeof config.visualGateMaxWaitMs === "number" ? config.visualGateMaxWaitMs : 3000;
+    if (stats.settled / stats.total >= minRatio) {
+      return true;
+    }
+    if (Date.now() - stats.renderedAt >= maxWaitMs) {
+      return true;
+    }
+    return false;
+  }
+
+  promoteUnsettledRelatedCards() {
+    if (!Array.isArray(this.lastRelatedBatchImages) || this.lastRelatedBatchImages.length === 0) return;
+    for (const img of this.lastRelatedBatchImages) {
+      if (img && img.isConnected && img.loading === "lazy" && !(img.complete && img.naturalWidth > 0)) {
+        if (typeof img._promoteToEager === "function") {
+          img._promoteToEager();
+        } else {
+          img.loading = "eager";
+        }
+      }
+    }
+  }
+
+  handleRelatedBatchVisualReady() {
+    if (!this.waitingForRelatedVisualGate) return;
+    this.waitingForRelatedVisualGate = false;
+    if (!this.isOpen || !this.hasMoreRelated || !this.activePin) {
+      if (!this.isLoadingRelated && this.relatedLoader) {
+        this.relatedLoader.classList.add("d-none");
+      }
+      return;
+    }
+    const scrollH = this.backdrop ? this.backdrop.scrollHeight : 0;
+    const clientH = this.backdrop ? this.backdrop.clientHeight : 0;
+    const hasScrollOverflow = typeof scrollH === "number" && typeof clientH === "number" && scrollH > clientH;
+    const remaining = hasScrollOverflow ? (scrollH - ((this.backdrop.scrollTop || 0) + clientH)) : 0;
+    const threshold = NetworkService.getAdaptiveConfig().modalScrollRemainingThreshold || 300;
+    if (!hasScrollOverflow || remaining < threshold) {
+      if (!this.isLoadingRelated) {
+        this.loadNextRelatedBatch(hasScrollOverflow && remaining > 280);
+      }
+    } else if (!this.isLoadingRelated && this.relatedLoader) {
+      this.relatedLoader.classList.add("d-none");
+    }
+  }
+
   destroy() {
     this.clearRelatedScrollTimer();
+    this.clearRelatedBatchReadyTimer();
     if (this.forceCloseTimer) {
       clearTimeout(this.forceCloseTimer);
       this.forceCloseTimer = null;
@@ -173,6 +248,7 @@ export class ModalComponent {
     if (this.sentinelObserver) {
       this.sentinelObserver.disconnect();
       this.sentinelObserver = null;
+      this.currentSentinelRootMargin = null;
     }
     if (this.boundKeydownHandler) {
       if (typeof window.removeEventListener === "function") {
@@ -270,21 +346,24 @@ export class ModalComponent {
       this.relatedScrollTimer = setTimeout(() => {
         this.relatedScrollTimer = null;
         if (!this.isOpen || !this.hasMoreRelated || !this.backdrop) return;
+        if (Date.now() < this.relatedErrorCooldownUntil) return;
         const scrollH = this.backdrop.scrollHeight;
         const clientH = this.backdrop.clientHeight;
         if (typeof scrollH !== "number" || typeof clientH !== "number" || scrollH <= clientH) return;
         const remaining = scrollH - (this.backdrop.scrollTop + clientH);
         const threshold = NetworkService.getAdaptiveConfig().modalScrollRemainingThreshold || 300;
-        if (remaining < threshold) {
+        const shouldWakeDeferred = this.deferredSentinelTrigger && this.backdrop.scrollTop > 80 && remaining < Math.max(threshold, 600);
+        if (shouldWakeDeferred || remaining < threshold) {
+          const isSilent = remaining > 280;
+          this.deferredSentinelTrigger = false;
+          this.hideRelatedRetryBox();
           if (this.isLoadingRelated) {
             this.pendingRelatedPrefetch = true;
-            this.relatedErrorCooldownUntil = 0;
-      this.hideRelatedRetryBox();
-      if (this.relatedLoader) {
+            if (!isSilent && this.relatedLoader) {
               this.relatedLoader.classList.remove("d-none");
             }
           } else {
-            this.loadNextRelatedBatch(false);
+            this.loadNextRelatedBatch(isSilent);
           }
         }
       }, 120);
@@ -349,11 +428,15 @@ export class ModalComponent {
 
   initSentinelObserver() {
     if (!("IntersectionObserver" in window) || !this.sentinel) return;
+    const rootMargin = NetworkService.getAdaptiveConfig().modalObserverRootMargin || "220px 0px";
+    if (this.sentinelObserver && this.currentSentinelRootMargin === rootMargin) {
+      return;
+    }
     if (this.sentinelObserver) {
       this.sentinelObserver.disconnect();
       this.sentinelObserver = null;
     }
-    const rootMargin = NetworkService.getAdaptiveConfig().modalObserverRootMargin || "220px 0px";
+    this.currentSentinelRootMargin = rootMargin;
     this.sentinelObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
@@ -364,24 +447,32 @@ export class ModalComponent {
             typeof this.backdrop.clientHeight === "number" &&
             this.backdrop.scrollHeight > this.backdrop.clientHeight
           );
+          if (Date.now() < this.relatedErrorCooldownUntil) {
+            return;
+          }
           if (
             NetworkService.isMediumOrSlowLatency() &&
             hasScrollOverflow &&
             (this.backdrop.scrollTop || 0) <= 20 &&
             this.renderedRelatedPins.length >= 4
           ) {
+            this.deferredSentinelTrigger = true;
             return;
           }
+          this.deferredSentinelTrigger = false;
+          this.hideRelatedRetryBox();
+          const remaining = hasScrollOverflow
+            ? (this.backdrop.scrollHeight - ((this.backdrop.scrollTop || 0) + this.backdrop.clientHeight))
+            : 0;
+          const isSilent = hasScrollOverflow && remaining > 280;
           if (this.isLoadingRelated) {
             this.pendingRelatedPrefetch = true;
-            this.relatedErrorCooldownUntil = 0;
-      this.hideRelatedRetryBox();
-      if (this.relatedLoader) {
+            if (!isSilent && this.relatedLoader) {
               this.relatedLoader.classList.remove("d-none");
             }
             return;
           }
-          this.loadNextRelatedBatch(false);
+          this.loadNextRelatedBatch(isSilent);
         }
       },
       {
@@ -770,6 +861,7 @@ export class ModalComponent {
     this.hasMoreRelated = true;
     this.renderedRelatedPins = [];
     this.pendingRelatedPrefetch = false;
+    this.deferredSentinelTrigger = false;
     this.relatedErrorCooldownUntil = 0;
     this.hideRelatedRetryBox();
     this.disconnectRelatedObservers();
@@ -845,6 +937,38 @@ export class ModalComponent {
 
   async loadNextRelatedBatch(isSilent = false) {
     if (!this.activePin || this.isLoadingRelated || !this.hasMoreRelated) return;
+    const hasScrollOverflow = Boolean(
+      this.backdrop &&
+      typeof this.backdrop.scrollHeight === "number" &&
+      typeof this.backdrop.clientHeight === "number" &&
+      this.backdrop.scrollHeight > this.backdrop.clientHeight
+    );
+    if (hasScrollOverflow && !this.isRelatedBatchVisualReady()) {
+      this.promoteUnsettledRelatedCards();
+      this.waitingForRelatedVisualGate = true;
+      if (!isSilent && this.relatedLoader) {
+        this.relatedLoader.classList.remove("d-none");
+      }
+      return;
+    }
+    const cooldownMs = NetworkService.getAdaptiveConfig().batchCooldownMs || 300;
+    const elapsedSinceLast = this.lastRelatedFetchCompletedAt ? (Date.now() - this.lastRelatedFetchCompletedAt) : cooldownMs;
+    if (hasScrollOverflow && elapsedSinceLast < cooldownMs) {
+      this.waitingForRelatedVisualGate = true;
+      if (!isSilent && this.relatedLoader) {
+        this.relatedLoader.classList.remove("d-none");
+      }
+      this.clearRelatedBatchReadyTimer();
+      this.relatedBatchReadyTimer = setTimeout(() => {
+        this.relatedBatchReadyTimer = null;
+        this.handleRelatedBatchVisualReady();
+      }, Math.max(50, cooldownMs - elapsedSinceLast));
+      if (this.relatedBatchReadyTimer && typeof this.relatedBatchReadyTimer.unref === "function") {
+        this.relatedBatchReadyTimer.unref();
+      }
+      return;
+    }
+    this.waitingForRelatedVisualGate = false;
     this.isLoadingRelated = true;
     this.relatedPage += 1;
     await this.loadRelatedPins(this.activePin, false, isSilent);
@@ -856,6 +980,28 @@ export class ModalComponent {
     const isInitialBatch = this.renderedRelatedPins.length === 0;
     const eagerCount = isInitialBatch && !config.isDataSaver ? 4 : 0;
     const pendingObservers = [];
+
+    this.clearRelatedBatchReadyTimer();
+    const batchId = ++this.relatedBatchSeq;
+    const batchStats = {
+      id: batchId,
+      total: 0,
+      settled: 0,
+      renderedAt: Date.now(),
+      notifiedReady: false
+    };
+    this.lastRelatedBatchStats = batchStats;
+    this.lastRelatedBatchImages = [];
+    let loopFinished = false;
+
+    const notifyRelatedBatchIfReady = () => {
+      if (!loopFinished || this.lastRelatedBatchStats.id !== batchId || batchStats.notifiedReady) return;
+      if (this.isRelatedBatchVisualReady()) {
+        batchStats.notifiedReady = true;
+        this.clearRelatedBatchReadyTimer();
+        this.handleRelatedBatchVisualReady();
+      }
+    };
 
     pins.forEach((relPin, pinIdx) => {
       let card;
@@ -904,6 +1050,7 @@ export class ModalComponent {
       let sourceIdx = 0;
       let isBaseLoaded = false;
       let baseMeasured = false;
+      let baseSettledNotified = false;
       let isIntersecting = false;
       let isQueued = false;
       let isUpgrading = false;
@@ -912,6 +1059,21 @@ export class ModalComponent {
       let cardRetryBtn = null;
       let observer = null;
       let tryUpgrade = null;
+
+      const notifyCardSettled = () => {
+        if (baseSettledNotified) return;
+        baseSettledNotified = true;
+        if (this.lastRelatedBatchStats.id !== batchId) return;
+        batchStats.settled += 1;
+        notifyRelatedBatchIfReady();
+      };
+
+      img._promoteToEager = () => {
+        if (!isBaseLoaded && img.loading === "lazy") {
+          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          img.loading = "eager";
+        }
+      };
 
       const clearCardRetryTimer = () => {
         if (cardRetryTimer) {
@@ -1104,6 +1266,7 @@ export class ModalComponent {
           );
         }
         img.classList.add("loaded");
+        notifyCardSettled();
         if (!hasDistinctSample || isUpgraded) {
           cleanupObserver();
           return;
@@ -1130,6 +1293,7 @@ export class ModalComponent {
         if (typeof NetworkService.recordImageError === "function") {
           NetworkService.recordImageError();
         }
+        notifyCardSettled();
         cleanupObserver();
         img.classList.add("loaded", "error");
         showCardRetryBtn();
@@ -1141,6 +1305,7 @@ export class ModalComponent {
         onImageLoaded(true);
       }
 
+      this.lastRelatedBatchImages.push(img);
       pendingObservers.push(attachObserver);
 
       card.addEventListener("click", () => {
@@ -1157,6 +1322,26 @@ export class ModalComponent {
     });
     pendingObservers.forEach((attach) => attach());
     this.renderedRelatedPins.push(...pins);
+
+    batchStats.total = pins.length;
+    loopFinished = true;
+    if (pins.length === 0) {
+      batchStats.notifiedReady = true;
+    } else if (this.isRelatedBatchVisualReady()) {
+      batchStats.notifiedReady = true;
+      this.handleRelatedBatchVisualReady();
+    } else {
+      const maxWaitMs = NetworkService.getAdaptiveConfig().visualGateMaxWaitMs || 3000;
+      this.relatedBatchReadyTimer = setTimeout(() => {
+        this.relatedBatchReadyTimer = null;
+        if (this.lastRelatedBatchStats.id !== batchId || batchStats.notifiedReady) return;
+        batchStats.notifiedReady = true;
+        this.handleRelatedBatchVisualReady();
+      }, maxWaitMs);
+      if (this.relatedBatchReadyTimer && typeof this.relatedBatchReadyTimer.unref === "function") {
+        this.relatedBatchReadyTimer.unref();
+      }
+    }
   }
 
   async loadRelatedPins(pin, isInitial = true, isSilent = false, restoreScrollTop = null, options = {}) {
@@ -1167,6 +1352,7 @@ export class ModalComponent {
       }
       this.relatedAbortController = new AbortController();
       this.disconnectRelatedObservers();
+      this.resetRelatedBatchGate();
       this.setupRelatedColumns();
       this.renderedRelatedIds.clear();
       this.renderedRelatedHashes.clear();
@@ -1177,9 +1363,11 @@ export class ModalComponent {
         if (cached && Array.isArray(cached.pins) && cached.pins.length > 0) {
           this.relatedSeq = (this.relatedSeq || 0) + 1;
           this.isLoadingRelated = false;
+          this.pendingRelatedPrefetch = false;
+          this.deferredSentinelTrigger = false;
           this.relatedErrorCooldownUntil = 0;
-      this.hideRelatedRetryBox();
-      if (this.relatedLoader) {
+          this.hideRelatedRetryBox();
+          if (this.relatedLoader) {
             this.relatedLoader.classList.add("d-none");
           }
           this.relatedPage = cached.page;
@@ -1198,13 +1386,17 @@ export class ModalComponent {
             this.scrollCue.classList.toggle("hide", shouldHideCue);
           }
           this.renderRelatedPinsBatch(cached.pins);
-          if (typeof restoreScrollTop === "number" && restoreScrollTop > 0) {
-            requestAnimationFrame(() => {
-              if (this.backdrop) {
-                this.backdrop.scrollTop = restoreScrollTop;
+          requestAnimationFrame(() => {
+            if (this.backdrop && typeof restoreScrollTop === "number" && restoreScrollTop > 0) {
+              this.backdrop.scrollTop = restoreScrollTop;
+            }
+            if (this.sentinelObserver && this.sentinel && this.hasMoreRelated) {
+              if (typeof this.sentinelObserver.unobserve === "function") {
+                this.sentinelObserver.unobserve(this.sentinel);
               }
-            });
-          }
+              this.sentinelObserver.observe(this.sentinel);
+            }
+          });
           return;
         }
         this.relatedCache.delete(pin.id);
@@ -1370,9 +1562,8 @@ export class ModalComponent {
     } finally {
       if (currentSeq === this.relatedSeq) {
         this.isLoadingRelated = false;
-        this.relatedErrorCooldownUntil = 0;
-      this.hideRelatedRetryBox();
-      if (this.relatedLoader) {
+        this.lastRelatedFetchCompletedAt = Date.now();
+        if (this.relatedLoader && !this.waitingForRelatedVisualGate) {
           this.relatedLoader.classList.add("d-none");
         }
         if (this.pendingRelatedPrefetch) {
@@ -1453,8 +1644,10 @@ export class ModalComponent {
     }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
+    this.resetRelatedBatchGate();
     this.hideRelatedRetryBox();
     this.pendingRelatedPrefetch = false;
+    this.deferredSentinelTrigger = false;
     this.relatedErrorCooldownUntil = 0;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
@@ -1508,8 +1701,10 @@ export class ModalComponent {
     }
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
+    this.resetRelatedBatchGate();
     this.hideRelatedRetryBox();
     this.pendingRelatedPrefetch = false;
+    this.deferredSentinelTrigger = false;
     this.relatedErrorCooldownUntil = 0;
     this.renderedRelatedPins = [];
     this.renderedRelatedIds.clear();
