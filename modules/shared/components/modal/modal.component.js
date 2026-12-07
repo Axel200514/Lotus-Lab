@@ -853,8 +853,11 @@ export class ModalComponent {
   renderRelatedPinsBatch(pins) {
     const frags = this.relatedCols.map(() => document.createDocumentFragment());
     const config = NetworkService.getAdaptiveConfig();
+    const isInitialBatch = this.renderedRelatedPins.length === 0;
+    const eagerCount = isInitialBatch && !config.isDataSaver ? 4 : 0;
+    const pendingObservers = [];
 
-    pins.forEach((relPin) => {
+    pins.forEach((relPin, pinIdx) => {
       let card;
       let img;
       if (this.relatedCardTemplate) {
@@ -878,7 +881,7 @@ export class ModalComponent {
       card.style.aspectRatio = `${relPin.width || 400} / ${Math.round((relPin.width || 400) * ratio)}`;
 
       img.referrerPolicy = "no-referrer";
-      img.loading = "lazy";
+      img.loading = pinIdx < eagerCount ? "eager" : "lazy";
       img.decoding = "async";
       img.width = relPin.width || 400;
       img.height = relPin.height || Math.round((relPin.width || 400) * ratio);
@@ -891,19 +894,42 @@ export class ModalComponent {
       const shouldDirectLoad = canDirectLoadGridImage(sampleSrc, relPin);
       const initialSrc = shouldDirectLoad ? (sampleSrc || thumbSrc) : (thumbSrc || sampleSrc);
       const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
+      const fallbackSources = [...new Set(
+        shouldDirectLoad
+          ? [sampleSrc, thumbSrc].filter(Boolean)
+          : [thumbSrc, sampleSrc].filter(Boolean)
+      )];
 
       let baseLoadStartedAt = 0;
+      let sourceIdx = 0;
       let isBaseLoaded = false;
       let baseMeasured = false;
       let isIntersecting = false;
       let isQueued = false;
       let isUpgrading = false;
       let isUpgraded = false;
-      let fallbackAttempted = false;
+      let cardRetryTimer = null;
+      let cardRetryBtn = null;
       let observer = null;
       let tryUpgrade = null;
 
+      const clearCardRetryTimer = () => {
+        if (cardRetryTimer) {
+          clearTimeout(cardRetryTimer);
+          this.relatedRetryTimers.delete(cardRetryTimer);
+          cardRetryTimer = null;
+        }
+      };
+
+      const removeCardRetryBtn = () => {
+        if (cardRetryBtn && cardRetryBtn.parentNode) {
+          cardRetryBtn.remove();
+          cardRetryBtn = null;
+        }
+      };
+
       const cleanupObserver = () => {
+        clearCardRetryTimer();
         if (tryUpgrade) {
           this.relatedUpgradeTriggers.delete(tryUpgrade);
         }
@@ -912,6 +938,85 @@ export class ModalComponent {
           this.relatedObservers.delete(observer);
           observer = null;
         }
+      };
+
+      const attachObserver = () => {
+        if (observer || (isBaseLoaded && !hasDistinctSample) || !("IntersectionObserver" in window) || !card) return;
+        const liveConfig = NetworkService.getAdaptiveConfig();
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (!card.isConnected || !this.isOpen) {
+              cleanupObserver();
+              return;
+            }
+            for (const entry of entries) {
+              isIntersecting = Boolean(entry.isIntersecting);
+              if (isIntersecting) {
+                if (!isBaseLoaded && img.loading === "lazy") {
+                  baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                  img.loading = "eager";
+                }
+                if (isBaseLoaded && (!hasDistinctSample || isUpgraded)) {
+                  cleanupObserver();
+                  return;
+                }
+                if (isBaseLoaded && canAutoUpgrade()) {
+                  startSampleUpgrade();
+                }
+              }
+            }
+          },
+          {
+            root: this.backdrop,
+            rootMargin: liveConfig.cardRootMargin
+          }
+        );
+        this.relatedObservers.add(observer);
+        observer.observe(card);
+      };
+
+      const showCardRetryBtn = () => {
+        if (!card || cardRetryBtn) return;
+        cardRetryBtn = document.createElement("button");
+        cardRetryBtn.type = "button";
+        cardRetryBtn.className = "modal-related-retry-btn";
+        cardRetryBtn.textContent = "Retry";
+        cardRetryBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          clearCardRetryTimer();
+          removeCardRetryBtn();
+          sourceIdx = 0;
+          isBaseLoaded = false;
+          baseMeasured = false;
+          isQueued = false;
+          isUpgrading = false;
+          isUpgraded = false;
+          if (hasDistinctSample && tryUpgrade) {
+            this.relatedUpgradeTriggers.add(tryUpgrade);
+          }
+          img.classList.remove("error", "loaded");
+          attachObserver();
+          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const retrySrc = fallbackSources[0] || initialSrc;
+          const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : null;
+          if (retrySrc && (currentAttrSrc === retrySrc || img.src === retrySrc)) {
+            img.removeAttribute("src");
+            cardRetryTimer = setTimeout(() => {
+              this.relatedRetryTimers.delete(cardRetryTimer);
+              cardRetryTimer = null;
+              if (this.isOpen && img.isConnected) {
+                img.src = retrySrc;
+              }
+            }, 0);
+            if (cardRetryTimer && typeof cardRetryTimer.unref === "function") {
+              cardRetryTimer.unref();
+            }
+            this.relatedRetryTimers.add(cardRetryTimer);
+          } else {
+            img.src = retrySrc;
+          }
+        });
+        card.appendChild(cardRetryBtn);
       };
 
       const canAutoUpgrade = () => {
@@ -986,12 +1091,16 @@ export class ModalComponent {
 
       const onImageLoaded = (fromSyncCache = false) => {
         isBaseLoaded = true;
+        clearCardRetryTimer();
+        removeCardRetryBtn();
+        img.classList.remove("error");
         if (!fromSyncCache && !isUpgraded && !baseMeasured) {
           baseMeasured = true;
           NetworkService.measureAndRecordImageLoad(
             img.currentSrc || img.src || "",
             baseLoadStartedAt,
-            img.loading === "eager"
+            img.loading === "eager",
+            shouldDirectLoad
           );
         }
         img.classList.add("loaded");
@@ -1007,19 +1116,23 @@ export class ModalComponent {
       img.addEventListener("load", () => onImageLoaded(false));
 
       img.onerror = () => {
-        if (!fallbackAttempted) {
-          fallbackAttempted = true;
-          const fallbackSrc = shouldDirectLoad
-            ? ((relPin.fullUrl && relPin.fullUrl !== initialSrc && config.allowOriginalGridUpgrade) ? relPin.fullUrl : thumbSrc)
-            : sampleSrc;
-          if (fallbackSrc && img.src !== fallbackSrc) {
-            isUpgraded = true;
-            cleanupObserver();
-            img.src = fallbackSrc;
+        sourceIdx += 1;
+        if (sourceIdx < fallbackSources.length) {
+          const nextSrc = fallbackSources[sourceIdx];
+          isUpgraded = true;
+          cleanupObserver();
+          img.loading = "eager";
+          if (nextSrc && img.src !== nextSrc) {
+            img.src = nextSrc;
             return;
           }
         }
+        if (typeof NetworkService.recordImageError === "function") {
+          NetworkService.recordImageError();
+        }
         cleanupObserver();
+        img.classList.add("loaded", "error");
+        showCardRetryBtn();
       };
       baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       img.src = initialSrc;
@@ -1028,38 +1141,7 @@ export class ModalComponent {
         onImageLoaded(true);
       }
 
-      if ((!isBaseLoaded || hasDistinctSample) && "IntersectionObserver" in window && card) {
-        observer = new IntersectionObserver(
-          (entries) => {
-            if (!card.isConnected || !this.isOpen) {
-              cleanupObserver();
-              return;
-            }
-            for (const entry of entries) {
-              isIntersecting = Boolean(entry.isIntersecting);
-              if (isIntersecting) {
-                if (!isBaseLoaded && img.loading === "lazy") {
-                  baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                  img.loading = "eager";
-                }
-                if (isBaseLoaded && (!hasDistinctSample || isUpgraded)) {
-                  cleanupObserver();
-                  return;
-                }
-                if (isBaseLoaded && canAutoUpgrade()) {
-                  startSampleUpgrade();
-                }
-              }
-            }
-          },
-          {
-            root: this.backdrop,
-            rootMargin: config.cardRootMargin
-          }
-        );
-        this.relatedObservers.add(observer);
-        observer.observe(card);
-      }
+      pendingObservers.push(attachObserver);
 
       card.addEventListener("click", () => {
         this.open(relPin, StorageUtils.isSaved(relPin.id), true);
@@ -1073,6 +1155,7 @@ export class ModalComponent {
     this.relatedCols.forEach((col, idx) => {
       col.appendChild(frags[idx]);
     });
+    pendingObservers.forEach((attach) => attach());
     this.renderedRelatedPins.push(...pins);
   }
 
