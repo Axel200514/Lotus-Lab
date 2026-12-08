@@ -174,7 +174,21 @@ class LotusApp {
     this.exploreComponent = new ExploreMainComponent(
       this.exploreView,
       (tag, title) => this.router.navigate(`explore?topic=${encodeURIComponent(tag)}&title=${encodeURIComponent(title || tag)}`),
-      this.exploreService
+      this.exploreService,
+      {
+        onRenderStart: () => {
+          if (this.currentMode === "explore") {
+            this.loader.show();
+          }
+        },
+        onRenderComplete: (rendered) => {
+          if (this.currentMode === "explore") {
+            this.hasRenderedExplore = Boolean(rendered);
+            this.loader.hide();
+            this.loader.hideEmpty();
+          }
+        }
+      }
     );
 
     this.searchBar = new SearchBarComponent(
@@ -485,6 +499,9 @@ class LotusApp {
       return;
     }
     if (this.pinList && typeof this.pinList.isBatchVisualReady === "function" && !this.pinList.isBatchVisualReady()) {
+      if (typeof this.pinList.promoteUnsettledCards === "function") {
+        this.pinList.promoteUnsettledCards();
+      }
       this.waitingForVisualGate = true;
       if (!isSilent) {
         this.loader.show();
@@ -528,7 +545,7 @@ class LotusApp {
       }
       this.waitingForVisualGate = false;
       if (!this.isLoading) {
-        this.fetchMorePins(false, false);
+        this.fetchMorePins(false, scrollRemaining > 300);
       }
     } else {
       this.waitingForVisualGate = false;
@@ -550,7 +567,8 @@ class LotusApp {
         const entry = entries[0];
         const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
         if (entry.isIntersecting && isInfiniteScrollable) {
-          this.requestMorePinsIfAllowed(false);
+          const scrollRemaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+          this.requestMorePinsIfAllowed(scrollRemaining > 300);
         }
         if (entry.isIntersecting && this.currentMode === "saved") {
           if (this.modal && this.modal.isOpen) return;
@@ -585,7 +603,7 @@ class LotusApp {
           const threshold = NetworkService.getAdaptiveConfig().scrollRemainingThreshold;
           if (isInfiniteScrollable && this.hasMore) {
             if (scrollRemaining < threshold) {
-              this.requestMorePinsIfAllowed(false);
+              this.requestMorePinsIfAllowed(scrollRemaining > 300);
             }
           }
           if (this.currentMode === "saved" && scrollRemaining < threshold) {
@@ -699,15 +717,14 @@ class LotusApp {
       this.exploreService.ideasMemoryCache = null;
       this.exploreService.ideasMemoryTimestamp = 0;
       this.exploreService.pendingPromise = null;
+      this.exploreService.pendingForcePromise = null;
+      this.exploreService.pendingRefillPromise = null;
       const renderSeq = ++this.exploreRenderSeq;
       const rendered = await this.exploreComponent.render(true);
       if (renderSeq === this.exploreRenderSeq && this.currentMode === "explore") {
         this.hasRenderedExplore = Boolean(rendered);
-        if (!rendered) {
-          this.loader.showEmpty();
-        } else {
-          this.loader.hideEmpty();
-        }
+        this.loader.hide();
+        this.loader.hideEmpty();
       }
       return;
     }
@@ -926,11 +943,8 @@ class LotusApp {
       return;
     }
     this.hasRenderedExplore = Boolean(rendered);
-    if (!rendered) {
-      this.loader.showEmpty();
-    } else {
-      this.loader.hide();
-    }
+    this.loader.hide();
+    this.loader.hideEmpty();
   }
 
   showSavedView() {
@@ -1036,7 +1050,7 @@ class LotusApp {
     if (this.isLoadingDynamicTags || this.hasUserInteractedWithTags) return;
     this.isLoadingDynamicTags = true;
     try {
-      const data = await this.exploreService.getExploreData();
+      const data = await this.exploreService.getExploreData(false, { allowClientRefill: false });
       if (
         !this.hasUserInteractedWithTags &&
         this.currentMode !== "topic" &&
