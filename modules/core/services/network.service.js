@@ -348,10 +348,16 @@ export class NetworkService {
     return this.isSlowConnectionDetected() || this.observedSlow;
   }
 
+  static isWideGridViewport() {
+    if (typeof window === "undefined" || typeof window.innerWidth !== "number") return false;
+    return window.innerWidth >= 768;
+  }
+
   static getAdaptiveConfig() {
     const tier = this.getNetworkTier();
     const isSlow = tier === "slow";
     const isMedium = tier === "medium";
+    const isWide = this.isWideGridViewport();
     const conn = this.getConnection();
     const effectiveType = conn && typeof conn.effectiveType === "string" ? conn.effectiveType : "";
 
@@ -360,6 +366,7 @@ export class NetworkService {
         tier,
         effectiveType,
         isDataSaver: true,
+        isWideViewport: isWide,
         feedLimit: 12,
         savedPageSize: 16,
         timeoutMs: 18000,
@@ -372,6 +379,7 @@ export class NetworkService {
         directSampleInGrid: false,
         upgradeGridToSample: false,
         allowOriginalGridUpgrade: false,
+        maxConcurrentBaseLoads: 3,
         maxConcurrentUpgrades: 0,
         batchCooldownMs: 800,
         visualGateMinRatio: 0.6,
@@ -389,18 +397,20 @@ export class NetworkService {
         tier,
         effectiveType,
         isDataSaver: false,
-        feedLimit: (this.hadSlowBoot || isSlow4g) ? 12 : 24,
-        savedPageSize: 24,
+        isWideViewport: isWide,
+        feedLimit: (this.hadSlowBoot || isSlow4g) ? 12 : (isWide ? 18 : 24),
+        savedPageSize: isWide ? 18 : 24,
         timeoutMs: 11000,
         relatedTimeoutMs: 8500,
         observerRootMargin: "320px 0px",
         scrollRemainingThreshold: 500,
         modalObserverRootMargin: "220px 0px",
         modalScrollRemainingThreshold: 350,
-        cardRootMargin: this.hadSlowBoot ? "180px" : "240px",
+        cardRootMargin: this.hadSlowBoot ? "180px" : (isWide ? "180px" : "240px"),
         directSampleInGrid: false,
         upgradeGridToSample: true,
         allowOriginalGridUpgrade: false,
+        maxConcurrentBaseLoads: this.hadSlowBoot ? 3 : 4,
         maxConcurrentUpgrades: this.hadSlowBoot ? 1 : 2,
         batchCooldownMs: 500,
         visualGateMinRatio: 0.65,
@@ -414,20 +424,22 @@ export class NetworkService {
       tier,
       effectiveType,
       isDataSaver: false,
-      feedLimit: 24,
-      savedPageSize: 24,
+      isWideViewport: isWide,
+      feedLimit: isWide ? 18 : 24,
+      savedPageSize: isWide ? 18 : 24,
       timeoutMs: 9500,
       relatedTimeoutMs: 8500,
-      observerRootMargin: "1400px 0px",
-      scrollRemainingThreshold: 1500,
-      modalObserverRootMargin: "800px 0px",
-      modalScrollRemainingThreshold: 900,
-      cardRootMargin: "360px",
-      directSampleInGrid: true,
+      observerRootMargin: isWide ? "420px 0px" : "1400px 0px",
+      scrollRemainingThreshold: isWide ? 550 : 1500,
+      modalObserverRootMargin: isWide ? "320px 0px" : "800px 0px",
+      modalScrollRemainingThreshold: isWide ? 400 : 900,
+      cardRootMargin: isWide ? "180px" : "360px",
+      directSampleInGrid: !isWide,
       upgradeGridToSample: true,
       allowOriginalGridUpgrade: true,
-      maxConcurrentUpgrades: 6,
-      batchCooldownMs: 180,
+      maxConcurrentBaseLoads: 6,
+      maxConcurrentUpgrades: isWide ? 2 : 6,
+      batchCooldownMs: isWide ? 300 : 180,
       visualGateMinRatio: 0.7,
       visualGateMaxWaitMs: 3000,
       preloadFullInModal: true,

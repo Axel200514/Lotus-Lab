@@ -191,7 +191,7 @@ export class PinListComponent {
     const colCount = this.columns.length || this.getOptimalColumnCount();
     const priorityLimit = adaptiveConfig.isDataSaver
       ? Math.min(4, colCount * 2)
-      : Math.max(6, colCount * 2);
+      : Math.min(Math.max(6, colCount * 2), 12);
     let renderedInBatch = 0;
 
     this.clearBatchReadyTimer();

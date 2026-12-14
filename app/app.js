@@ -316,6 +316,7 @@ class LotusApp {
       this.resizeTimer = setTimeout(() => {
         this.pinList.handleResize();
         this.savedPinList.handleResize();
+        this.setupSentinelObserverOnly();
         if (this.modal && typeof this.modal.handleResize === "function") {
           this.modal.handleResize();
         }
@@ -499,7 +500,7 @@ class LotusApp {
       return;
     }
     if (this.pinList && typeof this.pinList.isBatchVisualReady === "function" && !this.pinList.isBatchVisualReady()) {
-      if (typeof this.pinList.promoteUnsettledCards === "function") {
+      if (!isSilent && typeof this.pinList.promoteUnsettledCards === "function") {
         this.pinList.promoteUnsettledCards();
       }
       this.waitingForVisualGate = true;
@@ -568,6 +569,9 @@ class LotusApp {
         const isInfiniteScrollable = this.currentMode === "feed" || this.currentMode === "topic" || this.currentMode === "search";
         if (entry.isIntersecting && isInfiniteScrollable) {
           const scrollRemaining = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+          if (window.scrollY === 0 && this.pinList.renderedPins.length >= 12 && scrollRemaining > 80) {
+            return;
+          }
           this.requestMorePinsIfAllowed(scrollRemaining > 300);
         }
         if (entry.isIntersecting && this.currentMode === "saved") {
