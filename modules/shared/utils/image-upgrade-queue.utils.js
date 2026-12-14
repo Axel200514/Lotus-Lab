@@ -1,9 +1,12 @@
 import { NetworkService } from "../../core/services/network.service.js?v=6.4";
 
-const DEFAULT_MAX_CONCURRENT_UPGRADES = 6;
+const DEFAULT_MAX_CONCURRENT_BASE_LOADS = 6;
+const DEFAULT_MAX_CONCURRENT_UPGRADES = 3;
+const BASE_SLOT_TIMEOUT_MS = 15000;
+const UPGRADE_SLOT_TIMEOUT_MS = 20000;
 const COMPACT_ORIGINAL_MAX_PIXELS = 2200000;
 const MEDIUM_ORIGINAL_MAX_PIXELS = 4500000;
-const COMPACT_PNG_MAX_PIXELS = 700000;
+const COMPACT_PNG_MAX_PIXELS = 1100000;
 
 export function isOriginalImageUrl(url, pin = null) {
   if (pin && pin.hasSample === false) return true;
@@ -55,20 +58,39 @@ export function canAutoUpgradeImage(targetUrl, baseUrl, pin = null) {
   return true;
 }
 
-export class ImageUpgradeQueue {
-  constructor(fallbackMaxConcurrent = DEFAULT_MAX_CONCURRENT_UPGRADES) {
-    this.fallbackMaxConcurrent = fallbackMaxConcurrent;
+export class ImageBaseQueue {
+  constructor(options = {}) {
+    const normalized = typeof options === "number" ? { fallbackMaxConcurrent: options } : (options || {});
+    this.fallbackMaxConcurrent = typeof normalized.fallbackMaxConcurrent === "number"
+      ? normalized.fallbackMaxConcurrent
+      : DEFAULT_MAX_CONCURRENT_BASE_LOADS;
+    this.slotTimeoutMs = typeof normalized.slotTimeoutMs === "number"
+      ? normalized.slotTimeoutMs
+      : BASE_SLOT_TIMEOUT_MS;
+    this.onIdle = typeof normalized.onIdle === "function" ? normalized.onIdle : null;
     this.active = 0;
     this.queue = [];
     this.generation = 0;
+    this.slotTimers = new Set();
   }
 
   getMaxConcurrent() {
-    const adaptive = NetworkService.getAdaptiveConfig().maxConcurrentUpgrades;
-    if (typeof adaptive === "number") {
+    const adaptive = NetworkService.getAdaptiveConfig().maxConcurrentBaseLoads;
+    if (typeof adaptive === "number" && adaptive > 0) {
       return adaptive;
     }
-    return NetworkService.isSlowNetwork() ? 0 : this.fallbackMaxConcurrent;
+    return NetworkService.isSlowNetwork() ? 3 : this.fallbackMaxConcurrent;
+  }
+
+  hasPending() {
+    return this.active > 0 || this.queue.length > 0;
+  }
+
+  clearSlotTimers() {
+    for (const timer of this.slotTimers) {
+      clearTimeout(timer);
+    }
+    this.slotTimers.clear();
   }
 
   flush() {
@@ -85,6 +107,141 @@ export class ImageUpgradeQueue {
 
   reset() {
     this.generation += 1;
+    this.clearSlotTimers();
+    this.flush();
+    this.active = 0;
+  }
+
+  notifyIdleIfReady() {
+    if (!this.hasPending() && typeof this.onIdle === "function") {
+      try {
+        this.onIdle();
+      } catch {}
+    }
+  }
+
+  enqueue(task) {
+    if (!task) return;
+    if (task.priority) {
+      let insertIdx = 0;
+      while (insertIdx < this.queue.length && this.queue[insertIdx]?.priority) {
+        insertIdx += 1;
+      }
+      this.queue.splice(insertIdx, 0, task);
+    } else {
+      this.queue.push(task);
+    }
+    this.drain();
+  }
+
+  drain() {
+    const maxConcurrent = Math.max(1, this.getMaxConcurrent());
+    const gen = this.generation;
+    while (this.active < maxConcurrent && this.queue.length > 0) {
+      const next = this.queue.shift();
+      if (!next) continue;
+      const runFn = typeof next === "function" ? next : next.run;
+      if (typeof runFn !== "function") continue;
+      if (typeof next === "object" && typeof next.shouldRun === "function" && !next.shouldRun()) {
+        if (typeof next.onSkip === "function") {
+          try {
+            next.onSkip();
+          } catch {}
+        }
+        continue;
+      }
+      this.active += 1;
+      let finished = false;
+      let slotTimer = null;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (slotTimer) {
+          clearTimeout(slotTimer);
+          this.slotTimers.delete(slotTimer);
+          slotTimer = null;
+        }
+        if (gen !== this.generation) return;
+        this.active = Math.max(0, this.active - 1);
+        this.drain();
+      };
+      if (this.slotTimeoutMs > 0) {
+        slotTimer = setTimeout(() => {
+          this.slotTimers.delete(slotTimer);
+          slotTimer = null;
+          done();
+        }, this.slotTimeoutMs);
+        if (slotTimer && typeof slotTimer.unref === "function") {
+          slotTimer.unref();
+        }
+        this.slotTimers.add(slotTimer);
+      }
+      try {
+        runFn(done);
+      } catch {
+        done();
+      }
+    }
+    this.notifyIdleIfReady();
+  }
+}
+
+export class ImageUpgradeQueue {
+  constructor(fallbackMaxConcurrent = DEFAULT_MAX_CONCURRENT_UPGRADES, options = {}) {
+    this.fallbackMaxConcurrent = fallbackMaxConcurrent;
+    this.isPausedFn = typeof options?.isPaused === "function" ? options.isPaused : null;
+    this.slotTimeoutMs = typeof options?.slotTimeoutMs === "number"
+      ? options.slotTimeoutMs
+      : UPGRADE_SLOT_TIMEOUT_MS;
+    this.active = 0;
+    this.queue = [];
+    this.generation = 0;
+    this.slotTimers = new Set();
+  }
+
+  setPausePredicate(fn) {
+    this.isPausedFn = typeof fn === "function" ? fn : null;
+  }
+
+  isPaused() {
+    if (!this.isPausedFn) return false;
+    try {
+      return Boolean(this.isPausedFn());
+    } catch {
+      return false;
+    }
+  }
+
+  getMaxConcurrent() {
+    const adaptive = NetworkService.getAdaptiveConfig().maxConcurrentUpgrades;
+    if (typeof adaptive === "number") {
+      return adaptive;
+    }
+    return NetworkService.isSlowNetwork() ? 0 : this.fallbackMaxConcurrent;
+  }
+
+  clearSlotTimers() {
+    for (const timer of this.slotTimers) {
+      clearTimeout(timer);
+    }
+    this.slotTimers.clear();
+  }
+
+  flush() {
+    const pending = this.queue;
+    this.queue = [];
+    for (const item of pending) {
+      if (item && typeof item.onSkip === "function") {
+        try {
+          item.onSkip();
+        } catch {}
+      }
+    }
+  }
+
+  reset() {
+    this.generation += 1;
+    this.clearSlotTimers();
     this.flush();
     this.active = 0;
   }
@@ -109,8 +266,14 @@ export class ImageUpgradeQueue {
       this.flush();
       return;
     }
+    if (this.isPaused()) {
+      return;
+    }
     const gen = this.generation;
     while (this.active < maxConcurrent && this.queue.length > 0) {
+      if (this.isPaused()) {
+        break;
+      }
       const next = this.queue.shift();
       if (!next) continue;
       const runFn = typeof next === "function" ? next : next.run;
@@ -125,13 +288,30 @@ export class ImageUpgradeQueue {
       }
       this.active += 1;
       let finished = false;
+      let slotTimer = null;
       const done = () => {
         if (finished) return;
         finished = true;
+        if (slotTimer) {
+          clearTimeout(slotTimer);
+          this.slotTimers.delete(slotTimer);
+          slotTimer = null;
+        }
         if (gen !== this.generation) return;
         this.active = Math.max(0, this.active - 1);
         this.drain();
       };
+      if (this.slotTimeoutMs > 0) {
+        slotTimer = setTimeout(() => {
+          this.slotTimers.delete(slotTimer);
+          slotTimer = null;
+          done();
+        }, this.slotTimeoutMs);
+        if (slotTimer && typeof slotTimer.unref === "function") {
+          slotTimer.unref();
+        }
+        this.slotTimers.add(slotTimer);
+      }
       try {
         runFn(done);
       } catch {
