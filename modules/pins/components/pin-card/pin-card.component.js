@@ -1,5 +1,5 @@
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.4";
-import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
+import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
 
 export class PinCardComponent {
   constructor(template) {
@@ -7,7 +7,16 @@ export class PinCardComponent {
     this.observers = new Set();
     this.upgradeTriggers = new Set();
     this.retryTimers = new Set();
-    this.upgradeQueueManager = new ImageUpgradeQueue();
+    this.baseQueueManager = new ImageBaseQueue({
+      onIdle: () => {
+        if (this.upgradeQueueManager) {
+          this.upgradeQueueManager.drain();
+        }
+      }
+    });
+    this.upgradeQueueManager = new ImageUpgradeQueue(undefined, {
+      isPaused: () => !NetworkService.getAdaptiveConfig().directSampleInGrid && this.baseQueueManager.hasPending()
+    });
   }
 
   get upgradeQueue() {
@@ -24,6 +33,7 @@ export class PinCardComponent {
       clearTimeout(timer);
     }
     this.retryTimers.clear();
+    this.baseQueueManager.reset();
     this.upgradeQueueManager.reset();
   }
 
@@ -112,6 +122,12 @@ export class PinCardComponent {
 
     let sourceIndex = 0;
     let baseLoadStartedAt = 0;
+    let baseLoadStarted = false;
+    let isBaseQueued = false;
+    let isPromoted = false;
+    let isDisposed = false;
+    let hasBeenConnected = Boolean(card && card.isConnected);
+    let releaseBaseSlot = null;
     let isBaseLoaded = false;
     let baseMeasured = false;
     let baseSettledNotified = false;
@@ -126,6 +142,23 @@ export class PinCardComponent {
     let hiResEl = null;
     let observer = null;
     let tryUpgrade = null;
+
+    const isCardAlive = () => {
+      if (isDisposed) return false;
+      if (card && card.isConnected && img && img.isConnected) {
+        hasBeenConnected = true;
+        return true;
+      }
+      return !hasBeenConnected;
+    };
+
+    const doneBaseSlot = () => {
+      if (releaseBaseSlot) {
+        const fn = releaseBaseSlot;
+        releaseBaseSlot = null;
+        fn();
+      }
+    };
 
     const clearCollapseTimer = () => {
       if (collapseTimer) {
@@ -144,10 +177,77 @@ export class PinCardComponent {
       }
     };
 
+    const startBaseLoad = (priority = false) => {
+      if (isBaseLoaded || baseLoadStarted || isBaseQueued) return;
+      const targetSrc = uniqueSources[sourceIndex] || uniqueSources[0] || "";
+      if (!targetSrc) {
+        baseLoadStarted = true;
+        notifyBaseSettled();
+        return;
+      }
+      isBaseQueued = true;
+      this.baseQueueManager.enqueue({
+        priority: Boolean(priority),
+        shouldRun: () => Boolean(
+          card &&
+          img &&
+          isCardAlive() &&
+          !isBaseLoaded &&
+          !baseLoadStarted &&
+          (priority || isPriority || isIntersecting || isPromoted || !("IntersectionObserver" in window))
+        ),
+        onSkip: () => {
+          isBaseQueued = false;
+        },
+        run: (done) => {
+          isBaseQueued = false;
+          if (!card || !img || !isCardAlive() || isBaseLoaded || baseLoadStarted) {
+            done();
+            return;
+          }
+          baseLoadStarted = true;
+          releaseBaseSlot = done;
+          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          if (img.loading === "lazy") {
+            img.loading = "eager";
+          }
+          const nextSrc = uniqueSources[sourceIndex] || uniqueSources[0] || "";
+          const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : img.src;
+          if (nextSrc && currentAttrSrc === nextSrc) {
+            img.removeAttribute("src");
+            retryTimer = setTimeout(() => {
+              this.retryTimers.delete(retryTimer);
+              retryTimer = null;
+              if (isCardAlive() && !isBaseLoaded) {
+                img.src = nextSrc;
+              } else {
+                doneBaseSlot();
+              }
+            }, 0);
+            if (retryTimer && typeof retryTimer.unref === "function") {
+              retryTimer.unref();
+            }
+            this.retryTimers.add(retryTimer);
+          } else {
+            img.src = nextSrc;
+            if (img.complete && img.naturalWidth > 0) {
+              img.classList.add("is-cached");
+              onImageLoaded(true);
+            }
+          }
+        }
+      });
+    };
+
     img._promoteToEager = () => {
-      if (!isBaseLoaded && img.loading === "lazy") {
-        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-        img.loading = "eager";
+      isPromoted = true;
+      if (!isBaseLoaded) {
+        if (!baseLoadStarted) {
+          startBaseLoad(true);
+        } else if (img.loading === "lazy") {
+          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          img.loading = "eager";
+        }
       }
     };
 
@@ -161,6 +261,7 @@ export class PinCardComponent {
 
     const cleanupObserver = () => {
       clearPendingRetryTimer();
+      doneBaseSlot();
       if (tryUpgrade) {
         this.upgradeTriggers.delete(tryUpgrade);
       }
@@ -169,6 +270,11 @@ export class PinCardComponent {
         this.observers.delete(observer);
         observer = null;
       }
+    };
+
+    const disposeCard = () => {
+      isDisposed = true;
+      cleanupObserver();
     };
 
     const removeRetryBtn = () => {
@@ -190,9 +296,13 @@ export class PinCardComponent {
           for (const entry of entries) {
             isIntersecting = Boolean(entry.isIntersecting);
             if (isIntersecting) {
-              if (!isBaseLoaded && img.loading === "lazy") {
-                baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                img.loading = "eager";
+              if (!isBaseLoaded) {
+                if (!baseLoadStarted) {
+                  startBaseLoad(false);
+                } else if (img.loading === "lazy") {
+                  baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                  img.loading = "eager";
+                }
               }
               if (isBaseLoaded && sourceIndex === 0 && canAutoUpgrade()) {
                 startSampleUpgrade();
@@ -216,7 +326,11 @@ export class PinCardComponent {
       retryBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         clearPendingRetryTimer();
+        doneBaseSlot();
         sourceIndex = 0;
+        baseLoadStarted = false;
+        isBaseQueued = false;
+        isPromoted = true;
         isBaseLoaded = false;
         baseMeasured = false;
         isQueued = false;
@@ -236,22 +350,7 @@ export class PinCardComponent {
         }
         removeRetryBtn();
         attachObserver();
-        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-        const retrySrc = uniqueSources[0] || "";
-        const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : img.src;
-        if (retrySrc && currentAttrSrc === retrySrc) {
-          img.removeAttribute("src");
-          retryTimer = setTimeout(() => {
-            this.retryTimers.delete(retryTimer);
-            retryTimer = null;
-            if (img.isConnected) {
-              img.src = retrySrc;
-            }
-          }, 0);
-          this.retryTimers.add(retryTimer);
-        } else {
-          img.src = retrySrc;
-        }
+        startBaseLoad(true);
       });
       mediaWrapper.appendChild(retryBtn);
     };
@@ -392,6 +491,8 @@ export class PinCardComponent {
 
     const onImageLoaded = (fromSyncCache = false) => {
       isBaseLoaded = true;
+      baseLoadStarted = true;
+      doneBaseSlot();
       if (fromSyncCache) {
         baseMeasured = true;
       } else if (sourceIndex === 0 && !baseMeasured) {
@@ -435,6 +536,8 @@ export class PinCardComponent {
             retryTimer = null;
             if (img.isConnected && !isBaseLoaded) {
               img.src = nextSrc;
+            } else {
+              doneBaseSlot();
             }
           }, 600);
           if (retryTimer && typeof retryTimer.unref === "function") {
@@ -445,6 +548,7 @@ export class PinCardComponent {
           img.src = nextSrc;
         }
       } else {
+        doneBaseSlot();
         if (typeof NetworkService.recordImageError === "function") {
           NetworkService.recordImageError();
         }
@@ -458,12 +562,18 @@ export class PinCardComponent {
       }
     });
 
-    baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-    img.src = uniqueSources[0] || "";
-
-    if (img.complete && img.naturalWidth > 0) {
-      img.classList.add("is-cached");
-      onImageLoaded(true);
+    const hasIntersectionObserver = "IntersectionObserver" in window;
+    const useDeferredBaseQueue = config.isWideViewport || config.tier !== "fast";
+    if (!useDeferredBaseQueue) {
+      baseLoadStarted = true;
+      baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+      img.src = uniqueSources[0] || "";
+      if (img.complete && img.naturalWidth > 0) {
+        img.classList.add("is-cached");
+        onImageLoaded(true);
+      }
+    } else if (isPriority || !hasIntersectionObserver) {
+      startBaseLoad(true);
     }
 
     if (!isBaseLoaded || hasDistinctSample) {
@@ -471,7 +581,7 @@ export class PinCardComponent {
     }
 
     if (card) {
-      card._cleanupPinCard = cleanupObserver;
+      card._cleanupPinCard = disposeCard;
     }
 
     titleEl.textContent = pin.title;
