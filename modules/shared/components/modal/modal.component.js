@@ -2,7 +2,7 @@ import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.4";
 import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.4";
 import { API_CONFIG } from "../../../../app/app.config.js?v=6.4";
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.4";
-import { ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.4";
+import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.4";
 
 export class ModalComponent {
   constructor(onTagClick, onToggleSave, fetchRelatedPins, options = {}) {
@@ -41,7 +41,16 @@ export class ModalComponent {
     this.currentSentinelRootMargin = null;
     this.relatedObservers = new Set();
     this.relatedUpgradeTriggers = new Set();
-    this.relatedUpgradeQueue = new ImageUpgradeQueue();
+    this.relatedBaseQueue = new ImageBaseQueue({
+      onIdle: () => {
+        if (this.relatedUpgradeQueue) {
+          this.relatedUpgradeQueue.drain();
+        }
+      }
+    });
+    this.relatedUpgradeQueue = new ImageUpgradeQueue(undefined, {
+      isPaused: () => !NetworkService.getAdaptiveConfig().directSampleInGrid && this.relatedBaseQueue.hasPending()
+    });
     this.relatedScrollTimer = null;
     this.pendingRelatedPrefetch = false;
     this.deferredSentinelTrigger = false;
@@ -114,6 +123,7 @@ export class ModalComponent {
       clearTimeout(timer);
     }
     this.relatedRetryTimers.clear();
+    this.relatedBaseQueue.reset();
     this.relatedUpgradeQueue.reset();
   }
 
@@ -1026,8 +1036,9 @@ export class ModalComponent {
 
       card.style.aspectRatio = `${relPin.width || 400} / ${Math.round((relPin.width || 400) * ratio)}`;
 
+      const isEagerRelated = pinIdx < eagerCount;
       img.referrerPolicy = "no-referrer";
-      img.loading = pinIdx < eagerCount ? "eager" : "lazy";
+      img.loading = isEagerRelated ? "eager" : "lazy";
       img.decoding = "async";
       img.width = relPin.width || 400;
       img.height = relPin.height || Math.round((relPin.width || 400) * ratio);
@@ -1047,6 +1058,11 @@ export class ModalComponent {
       )];
 
       let baseLoadStartedAt = 0;
+      let baseLoadStarted = false;
+      let isBaseQueued = false;
+      let isPromoted = false;
+      let hasBeenConnected = Boolean(card && card.isConnected);
+      let releaseBaseSlot = null;
       let sourceIdx = 0;
       let isBaseLoaded = false;
       let baseMeasured = false;
@@ -1060,6 +1076,23 @@ export class ModalComponent {
       let observer = null;
       let tryUpgrade = null;
 
+      const isRelatedAlive = () => {
+        if (!this.isOpen) return false;
+        if (card && card.isConnected && img && img.isConnected) {
+          hasBeenConnected = true;
+          return true;
+        }
+        return !hasBeenConnected;
+      };
+
+      const doneBaseSlot = () => {
+        if (releaseBaseSlot) {
+          const fn = releaseBaseSlot;
+          releaseBaseSlot = null;
+          fn();
+        }
+      };
+
       const notifyCardSettled = () => {
         if (baseSettledNotified) return;
         baseSettledNotified = true;
@@ -1068,10 +1101,76 @@ export class ModalComponent {
         notifyRelatedBatchIfReady();
       };
 
+      const startBaseLoad = (priority = false) => {
+        if (isBaseLoaded || baseLoadStarted || isBaseQueued) return;
+        const targetSrc = fallbackSources[sourceIdx] || initialSrc || "";
+        if (!targetSrc) {
+          baseLoadStarted = true;
+          notifyCardSettled();
+          return;
+        }
+        isBaseQueued = true;
+        this.relatedBaseQueue.enqueue({
+          priority: Boolean(priority),
+          shouldRun: () => Boolean(
+            card &&
+            img &&
+            isRelatedAlive() &&
+            !isBaseLoaded &&
+            !baseLoadStarted &&
+            (priority || isEagerRelated || isIntersecting || isPromoted || !("IntersectionObserver" in window))
+          ),
+          onSkip: () => {
+            isBaseQueued = false;
+          },
+          run: (done) => {
+            isBaseQueued = false;
+            if (!card || !img || !isRelatedAlive() || isBaseLoaded || baseLoadStarted) {
+              done();
+              return;
+            }
+            baseLoadStarted = true;
+            releaseBaseSlot = done;
+            baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            if (img.loading === "lazy") {
+              img.loading = "eager";
+            }
+            const nextSrc = fallbackSources[sourceIdx] || initialSrc || "";
+            const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : null;
+            if (nextSrc && (currentAttrSrc === nextSrc || img.src === nextSrc)) {
+              img.removeAttribute("src");
+              cardRetryTimer = setTimeout(() => {
+                this.relatedRetryTimers.delete(cardRetryTimer);
+                cardRetryTimer = null;
+                if (isRelatedAlive() && !isBaseLoaded) {
+                  img.src = nextSrc;
+                } else {
+                  doneBaseSlot();
+                }
+              }, 0);
+              if (cardRetryTimer && typeof cardRetryTimer.unref === "function") {
+                cardRetryTimer.unref();
+              }
+              this.relatedRetryTimers.add(cardRetryTimer);
+            } else {
+              img.src = nextSrc;
+              if (img.complete && img.naturalWidth > 0) {
+                onImageLoaded(true);
+              }
+            }
+          }
+        });
+      };
+
       img._promoteToEager = () => {
-        if (!isBaseLoaded && img.loading === "lazy") {
-          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-          img.loading = "eager";
+        isPromoted = true;
+        if (!isBaseLoaded) {
+          if (!baseLoadStarted) {
+            startBaseLoad(true);
+          } else if (img.loading === "lazy") {
+            baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+            img.loading = "eager";
+          }
         }
       };
 
@@ -1092,6 +1191,7 @@ export class ModalComponent {
 
       const cleanupObserver = () => {
         clearCardRetryTimer();
+        doneBaseSlot();
         if (tryUpgrade) {
           this.relatedUpgradeTriggers.delete(tryUpgrade);
         }
@@ -1114,9 +1214,13 @@ export class ModalComponent {
             for (const entry of entries) {
               isIntersecting = Boolean(entry.isIntersecting);
               if (isIntersecting) {
-                if (!isBaseLoaded && img.loading === "lazy") {
-                  baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                  img.loading = "eager";
+                if (!isBaseLoaded) {
+                  if (!baseLoadStarted) {
+                    startBaseLoad(false);
+                  } else if (img.loading === "lazy") {
+                    baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                    img.loading = "eager";
+                  }
                 }
                 if (isBaseLoaded && (!hasDistinctSample || isUpgraded)) {
                   cleanupObserver();
@@ -1146,8 +1250,12 @@ export class ModalComponent {
         cardRetryBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           clearCardRetryTimer();
+          doneBaseSlot();
           removeCardRetryBtn();
           sourceIdx = 0;
+          baseLoadStarted = false;
+          isBaseQueued = false;
+          isPromoted = true;
           isBaseLoaded = false;
           baseMeasured = false;
           isQueued = false;
@@ -1158,25 +1266,7 @@ export class ModalComponent {
           }
           img.classList.remove("error", "loaded");
           attachObserver();
-          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-          const retrySrc = fallbackSources[0] || initialSrc;
-          const currentAttrSrc = typeof img.getAttribute === "function" ? img.getAttribute("src") : null;
-          if (retrySrc && (currentAttrSrc === retrySrc || img.src === retrySrc)) {
-            img.removeAttribute("src");
-            cardRetryTimer = setTimeout(() => {
-              this.relatedRetryTimers.delete(cardRetryTimer);
-              cardRetryTimer = null;
-              if (this.isOpen && img.isConnected) {
-                img.src = retrySrc;
-              }
-            }, 0);
-            if (cardRetryTimer && typeof cardRetryTimer.unref === "function") {
-              cardRetryTimer.unref();
-            }
-            this.relatedRetryTimers.add(cardRetryTimer);
-          } else {
-            img.src = retrySrc;
-          }
+          startBaseLoad(true);
         });
         card.appendChild(cardRetryBtn);
       };
@@ -1253,6 +1343,8 @@ export class ModalComponent {
 
       const onImageLoaded = (fromSyncCache = false) => {
         isBaseLoaded = true;
+        baseLoadStarted = true;
+        doneBaseSlot();
         clearCardRetryTimer();
         removeCardRetryBtn();
         img.classList.remove("error");
@@ -1283,13 +1375,13 @@ export class ModalComponent {
         if (sourceIdx < fallbackSources.length) {
           const nextSrc = fallbackSources[sourceIdx];
           isUpgraded = true;
-          cleanupObserver();
           img.loading = "eager";
           if (nextSrc && img.src !== nextSrc) {
             img.src = nextSrc;
             return;
           }
         }
+        doneBaseSlot();
         if (typeof NetworkService.recordImageError === "function") {
           NetworkService.recordImageError();
         }
@@ -1298,11 +1390,10 @@ export class ModalComponent {
         img.classList.add("loaded", "error");
         showCardRetryBtn();
       };
-      baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-      img.src = initialSrc;
 
-      if (img.complete && img.naturalWidth > 0) {
-        onImageLoaded(true);
+      const hasIntersectionObserver = "IntersectionObserver" in window;
+      if (isEagerRelated || !hasIntersectionObserver) {
+        startBaseLoad(true);
       }
 
       this.lastRelatedBatchImages.push(img);
