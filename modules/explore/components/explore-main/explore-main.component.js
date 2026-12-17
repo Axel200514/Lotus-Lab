@@ -1,7 +1,7 @@
 import { ExploreService } from "../../services/explore.service.js?v=6.4";
 import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.4";
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.4";
-import { ImageUpgradeQueue, canAutoUpgradeImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
+import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage } from "../../../shared/utils/image-upgrade-queue.utils.js?v=6.4";
 
 export class ExploreMainComponent {
   constructor(container, onTopicSelect, service = null, options = {}) {
@@ -13,7 +13,16 @@ export class ExploreMainComponent {
     this.observers = new Set();
     this.upgradeTriggers = new Set();
     this.retryTimers = new Set();
-    this.upgradeQueue = new ImageUpgradeQueue();
+    this.baseQueue = new ImageBaseQueue({
+      onIdle: () => {
+        if (this.upgradeQueue) {
+          this.upgradeQueue.drain();
+        }
+      }
+    });
+    this.upgradeQueue = new ImageUpgradeQueue(undefined, {
+      isPaused: () => this.baseQueue.hasPending()
+    });
     this.renderSeq = 0;
     this.boardTemplate = document.getElementById("explore-board-card-template");
     this.popularTemplate = document.getElementById("explore-popular-section-template");
@@ -49,6 +58,7 @@ export class ExploreMainComponent {
       clearTimeout(timer);
     }
     this.retryTimers.clear();
+    this.baseQueue.reset();
     this.upgradeQueue.reset();
   }
 
@@ -63,7 +73,8 @@ export class ExploreMainComponent {
   applyProgressiveImg(imgEl, thumbFallbacks, fullFallbacks = [], options = {}) {
     if (!imgEl) return;
     const isSlow = NetworkService.isSlowNetwork();
-    imgEl.loading = options.eager && !isSlow ? "eager" : "lazy";
+    const isEager = Boolean(options.eager && !isSlow);
+    imgEl.loading = isEager ? "eager" : "lazy";
     imgEl.decoding = "async";
     imgEl.referrerPolicy = "no-referrer";
 
@@ -76,6 +87,11 @@ export class ExploreMainComponent {
 
     let idx = 0;
     let loadStartedAt = 0;
+    let baseLoadStarted = false;
+    let isBaseQueued = false;
+    let isPromoted = false;
+    let hasBeenConnected = Boolean(imgEl && imgEl.isConnected);
+    let releaseBaseSlot = null;
     let isBaseLoaded = false;
     let baseMeasured = false;
     let isIntersecting = false;
@@ -85,6 +101,22 @@ export class ExploreMainComponent {
     let observer = null;
     let tryUpgrade = null;
     let retryTimer = null;
+
+    const isImgAlive = () => {
+      if (imgEl && imgEl.isConnected) {
+        hasBeenConnected = true;
+        return true;
+      }
+      return !hasBeenConnected;
+    };
+
+    const doneBaseSlot = () => {
+      if (releaseBaseSlot) {
+        const fn = releaseBaseSlot;
+        releaseBaseSlot = null;
+        fn();
+      }
+    };
 
     const clearImgRetryTimer = () => {
       if (retryTimer) {
@@ -96,6 +128,7 @@ export class ExploreMainComponent {
 
     const cleanupObserver = () => {
       clearImgRetryTimer();
+      doneBaseSlot();
       if (tryUpgrade) {
         this.upgradeTriggers.delete(tryUpgrade);
       }
@@ -106,8 +139,81 @@ export class ExploreMainComponent {
       }
     };
 
+    const targetUpgradeUrl = uniqueFull[0] || "";
+    const hasDistinctUpgrade = Boolean(
+      targetUpgradeUrl &&
+      initialSources[0] &&
+      targetUpgradeUrl !== initialSources[0]
+    );
+
+    const startBaseLoad = (priority = false) => {
+      if (isBaseLoaded || baseLoadStarted || isBaseQueued) return;
+      const targetSrc = initialSources[idx] || initialSources[0] || "";
+      if (!targetSrc) {
+        baseLoadStarted = true;
+        return;
+      }
+      isBaseQueued = true;
+      this.baseQueue.enqueue({
+        priority: Boolean(priority),
+        shouldRun: () => Boolean(
+          imgEl &&
+          isImgAlive() &&
+          !isBaseLoaded &&
+          !baseLoadStarted &&
+          (priority || isEager || isIntersecting || isPromoted || !("IntersectionObserver" in window))
+        ),
+        onSkip: () => {
+          isBaseQueued = false;
+        },
+        run: (done) => {
+          isBaseQueued = false;
+          if (!imgEl || !isImgAlive() || isBaseLoaded || baseLoadStarted) {
+            done();
+            return;
+          }
+          baseLoadStarted = true;
+          releaseBaseSlot = done;
+          loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          if (imgEl.loading === "lazy") {
+            imgEl.loading = "eager";
+          }
+          const retrySrc = initialSources[idx] || initialSources[0] || "";
+          const currentAttrSrc = typeof imgEl.getAttribute === "function" ? imgEl.getAttribute("src") : null;
+          if (retrySrc && (currentAttrSrc === retrySrc || imgEl.src === retrySrc)) {
+            imgEl.removeAttribute("src");
+            retryTimer = setTimeout(() => {
+              this.retryTimers.delete(retryTimer);
+              retryTimer = null;
+              if (isImgAlive() && !isBaseLoaded) {
+                imgEl.src = retrySrc;
+              } else {
+                doneBaseSlot();
+              }
+            }, 0);
+            if (retryTimer && typeof retryTimer.unref === "function") {
+              retryTimer.unref();
+            }
+            this.retryTimers.add(retryTimer);
+          } else {
+            imgEl.src = retrySrc;
+            if (imgEl.complete && imgEl.naturalWidth > 0) {
+              isBaseLoaded = true;
+              baseMeasured = true;
+              doneBaseSlot();
+              if (!hasDistinctUpgrade) {
+                cleanupObserver();
+              } else if (isIntersecting && canAutoUpgrade()) {
+                startUpgrade();
+              }
+            }
+          }
+        }
+      });
+    };
+
     const attachObserver = () => {
-      if (observer || !hasDistinctUpgrade || !("IntersectionObserver" in window)) return;
+      if (observer || (isBaseLoaded && !hasDistinctUpgrade) || !("IntersectionObserver" in window)) return;
       const config = NetworkService.getAdaptiveConfig();
       observer = new IntersectionObserver(
         (entries) => {
@@ -118,9 +224,13 @@ export class ExploreMainComponent {
           for (const entry of entries) {
             isIntersecting = Boolean(entry.isIntersecting);
             if (isIntersecting) {
-              if (!isBaseLoaded && imgEl.loading === "lazy") {
-                loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                imgEl.loading = "eager";
+              if (!isBaseLoaded) {
+                if (!baseLoadStarted) {
+                  startBaseLoad(false);
+                } else if (imgEl.loading === "lazy") {
+                  loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                  imgEl.loading = "eager";
+                }
               }
               if (isBaseLoaded && canAutoUpgrade()) {
                 startUpgrade();
@@ -133,13 +243,6 @@ export class ExploreMainComponent {
       this.observers.add(observer);
       observer.observe(imgEl);
     };
-
-    const targetUpgradeUrl = uniqueFull[0] || "";
-    const hasDistinctUpgrade = Boolean(
-      targetUpgradeUrl &&
-      initialSources[0] &&
-      targetUpgradeUrl !== initialSources[0]
-    );
 
     const canAutoUpgrade = () => {
       if (!hasDistinctUpgrade || upgraded || idx !== 0) return false;
@@ -209,6 +312,8 @@ export class ExploreMainComponent {
 
     imgEl.onload = () => {
       isBaseLoaded = true;
+      baseLoadStarted = true;
+      doneBaseSlot();
       if (!baseMeasured && idx === 0 && !upgraded) {
         baseMeasured = true;
         NetworkService.measureAndRecordImageLoad(
@@ -233,6 +338,7 @@ export class ExploreMainComponent {
       if (idx < initialSources.length) {
         imgEl.src = initialSources[idx];
       } else {
+        doneBaseSlot();
         if (typeof NetworkService.recordImageError === "function") {
           NetworkService.recordImageError();
         }
@@ -241,7 +347,11 @@ export class ExploreMainComponent {
         if (typeof options.onExhausted === "function") {
           options.onExhausted(() => {
             clearImgRetryTimer();
+            doneBaseSlot();
             idx = 0;
+            baseLoadStarted = false;
+            isBaseQueued = false;
+            isPromoted = true;
             isBaseLoaded = false;
             baseMeasured = false;
             isQueued = false;
@@ -252,36 +362,15 @@ export class ExploreMainComponent {
             }
             imgEl.classList.remove("error");
             attachObserver();
-            loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-            const retrySrc = initialSources[0] || "";
-            const currentAttrSrc = typeof imgEl.getAttribute === "function" ? imgEl.getAttribute("src") : null;
-            if (retrySrc && (currentAttrSrc === retrySrc || imgEl.src === retrySrc)) {
-              imgEl.removeAttribute("src");
-              retryTimer = setTimeout(() => {
-                this.retryTimers.delete(retryTimer);
-                retryTimer = null;
-                if (imgEl.isConnected) {
-                  imgEl.src = retrySrc;
-                }
-              }, 0);
-              if (retryTimer && typeof retryTimer.unref === "function") {
-                retryTimer.unref();
-              }
-              this.retryTimers.add(retryTimer);
-            } else {
-              imgEl.src = retrySrc;
-            }
+            startBaseLoad(true);
           });
         }
       }
     };
 
-    loadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-    imgEl.src = initialSources[0] || "";
-
-    if (imgEl.complete && imgEl.naturalWidth > 0) {
-      isBaseLoaded = true;
-      baseMeasured = true;
+    const hasIntersectionObserver = "IntersectionObserver" in window;
+    if (isEager || !hasIntersectionObserver) {
+      startBaseLoad(true);
     }
 
     attachObserver();
