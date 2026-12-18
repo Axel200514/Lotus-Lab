@@ -146,6 +146,15 @@ export class ExploreMainComponent {
       targetUpgradeUrl !== initialSources[0]
     );
 
+    const revealBaseImg = () => {
+      imgEl.classList.remove("error");
+      imgEl.classList.add("loaded");
+      const wrap = imgEl.parentElement;
+      if (wrap && (wrap.classList.contains("popular-thumb-wrapper") || wrap.classList.contains("idea-media-wrap"))) {
+        wrap.classList.add("is-loaded");
+      }
+    };
+
     const startBaseLoad = (priority = false) => {
       if (isBaseLoaded || baseLoadStarted || isBaseQueued) return;
       const targetSrc = initialSources[idx] || initialSources[0] || "";
@@ -201,6 +210,7 @@ export class ExploreMainComponent {
               isBaseLoaded = true;
               baseMeasured = true;
               doneBaseSlot();
+              revealBaseImg();
               if (!hasDistinctUpgrade) {
                 cleanupObserver();
               } else if (isIntersecting && canAutoUpgrade()) {
@@ -272,16 +282,52 @@ export class ExploreMainComponent {
           }
           let candIdx = 0;
           isUpgrading = true;
-          const hiRes = new Image();
+          const wrap = imgEl.parentElement;
+          const canOverlayHiRes = Boolean(
+            wrap &&
+            wrap.isConnected &&
+            (wrap.classList.contains("popular-thumb-wrapper") || wrap.classList.contains("idea-media-wrap"))
+          );
+          const hiRes = canOverlayHiRes ? document.createElement("img") : new Image();
+          if (canOverlayHiRes) {
+            hiRes.className = "explore-image-hires";
+            hiRes.alt = "";
+            hiRes.setAttribute("aria-hidden", "true");
+            hiRes.decoding = "async";
+          }
           hiRes.referrerPolicy = "no-referrer";
-          hiRes.onload = () => {
+          const finishUpgrade = () => {
             isUpgrading = false;
             if (imgEl.isConnected) {
               upgraded = true;
               cleanupObserver();
-              imgEl.src = upgradeCandidates[candIdx];
+              if (canOverlayHiRes && wrap && wrap.isConnected) {
+                const prev = wrap.querySelector(".explore-image-hires");
+                if (prev) prev.remove();
+                if (typeof imgEl.insertAdjacentElement === "function") {
+                  imgEl.insertAdjacentElement("afterend", hiRes);
+                } else {
+                  wrap.appendChild(hiRes);
+                }
+                if (typeof requestAnimationFrame === "function") {
+                  requestAnimationFrame(() => {
+                    hiRes.classList.add("loaded");
+                  });
+                } else {
+                  hiRes.classList.add("loaded");
+                }
+              } else {
+                imgEl.src = upgradeCandidates[candIdx];
+              }
             }
             done();
+          };
+          hiRes.onload = () => {
+            if (typeof hiRes.decode === "function") {
+              hiRes.decode().then(finishUpgrade, finishUpgrade);
+            } else {
+              finishUpgrade();
+            }
           };
           hiRes.onerror = () => {
             candIdx += 1;
@@ -323,7 +369,11 @@ export class ExploreMainComponent {
           false
         );
       }
-      imgEl.classList.remove("error");
+      if (typeof imgEl.decode === "function") {
+        imgEl.decode().then(revealBaseImg, revealBaseImg);
+      } else {
+        revealBaseImg();
+      }
       if (upgraded || !hasDistinctUpgrade) {
         cleanupObserver();
         return;
@@ -342,7 +392,11 @@ export class ExploreMainComponent {
         if (typeof NetworkService.recordImageError === "function") {
           NetworkService.recordImageError();
         }
-        imgEl.classList.add("error");
+        imgEl.classList.add("loaded", "error");
+        const wrap = imgEl.parentElement;
+        if (wrap && (wrap.classList.contains("popular-thumb-wrapper") || wrap.classList.contains("idea-media-wrap"))) {
+          wrap.classList.add("is-loaded");
+        }
         cleanupObserver();
         if (typeof options.onExhausted === "function") {
           options.onExhausted(() => {
@@ -360,7 +414,12 @@ export class ExploreMainComponent {
             if (hasDistinctUpgrade && tryUpgrade) {
               this.upgradeTriggers.add(tryUpgrade);
             }
-            imgEl.classList.remove("error");
+            if (wrap) {
+              const prevHiRes = wrap.querySelector(".explore-image-hires");
+              if (prevHiRes) prevHiRes.remove();
+              wrap.classList.remove("is-loaded");
+            }
+            imgEl.classList.remove("error", "loaded");
             attachObserver();
             startBaseLoad(true);
           });
