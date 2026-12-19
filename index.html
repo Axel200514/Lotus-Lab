@@ -73,8 +73,8 @@
   <link rel="stylesheet" href="./styles/variables.css?v=6.5">
   <link rel="stylesheet" href="./styles/reset.css?v=6.5">
   <link rel="stylesheet" href="./styles/layout.css?v=6.5">
-  <link rel="stylesheet" href="./styles/utilities.css?v=6.5">
-  <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.5">
+  <link rel="stylesheet" href="./styles/utilities.css?v=6.19">
+  <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.19">
   <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.6">
   <link rel="stylesheet" href="./modules/shared/components/modal/modal.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/pins/components/pin-card/pin-card.component.css?v=6.5">
@@ -427,6 +427,14 @@
     <div class="popular-thumb-wrapper">
       <img class="popular-thumb" src="" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
     </div>
+  </template>
+
+  <template id="empty-state-template">
+    <div class="empty-emblem lotus-radar-ring" aria-hidden="true">
+      <img class="empty-emblem-img" src="./docs/assets/lotus-logo.png" alt="" width="48" height="35" loading="lazy" decoding="async">
+    </div>
+    <h2 class="empty-title"></h2>
+    <p class="empty-desc"></p>
   </template>
 
   <script type="module" src="./app/app.js?v=6.5"></script>

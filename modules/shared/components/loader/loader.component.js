@@ -18,33 +18,36 @@ export class LoaderComponent {
   ensureEmptyContent() {
     if (!this.emptyState || this.emptyState.childElementCount > 0) return;
 
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("class", "empty-icon");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.5");
+    const template = document.getElementById("empty-state-template");
+    if (template && template.content) {
+      const fragment = template.content.cloneNode(true);
+      const titleEl = fragment.querySelector(".empty-title");
+      const descEl = fragment.querySelector(".empty-desc");
+      if (titleEl) {
+        titleEl.textContent = "No results found";
+      }
+      if (descEl) {
+        descEl.textContent = "Try searching with different terms or selecting one of the suggested tags.";
+      }
+      this.emptyState.appendChild(fragment);
+      return;
+    }
 
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", "3");
-    rect.setAttribute("y", "3");
-    rect.setAttribute("width", "18");
-    rect.setAttribute("height", "18");
-    rect.setAttribute("rx", "2");
-    rect.setAttribute("ry", "2");
+    const fragment = document.createDocumentFragment();
 
-    const circle = document.createElementNS(svgNS, "circle");
-    circle.setAttribute("cx", "8.5");
-    circle.setAttribute("cy", "8.5");
-    circle.setAttribute("r", "1.5");
+    const emblem = document.createElement("div");
+    emblem.className = "empty-emblem lotus-radar-ring";
+    emblem.setAttribute("aria-hidden", "true");
 
-    const polyline = document.createElementNS(svgNS, "polyline");
-    polyline.setAttribute("points", "21 15 16 10 5 21");
-
-    svg.appendChild(rect);
-    svg.appendChild(circle);
-    svg.appendChild(polyline);
+    const img = document.createElement("img");
+    img.className = "empty-emblem-img";
+    img.src = "./docs/assets/lotus-logo.png";
+    img.alt = "";
+    img.width = 48;
+    img.height = 35;
+    img.loading = "lazy";
+    img.decoding = "async";
+    emblem.appendChild(img);
 
     const title = document.createElement("h2");
     title.className = "empty-title";
@@ -54,9 +57,10 @@ export class LoaderComponent {
     desc.className = "empty-desc";
     desc.textContent = "Try searching with different terms or selecting one of the suggested tags.";
 
-    this.emptyState.appendChild(svg);
-    this.emptyState.appendChild(title);
-    this.emptyState.appendChild(desc);
+    fragment.appendChild(emblem);
+    fragment.appendChild(title);
+    fragment.appendChild(desc);
+    this.emptyState.appendChild(fragment);
   }
 
   showEmpty() {

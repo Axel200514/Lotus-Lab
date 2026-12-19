@@ -266,12 +266,17 @@ body.legal-page::-webkit-scrollbar {
 }
 
 .legal-footer {
+  --orbit-size: 1100px;
+  --orbit-speed: 8s;
+  --orbit-base: rgba(236, 72, 153, 0.2);
+  --orbit-color: rgba(236, 72, 153, 0.32);
+  --orbit-peak: rgba(249, 168, 212, 0.82);
+  --orbit-bg: #11141d;
+  --orbit-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  position: relative;
   margin-top: 16px;
   padding: 36px 32px;
-  background: var(--glass-bg);
-  border: var(--glass-border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--glass-shadow);
+  box-shadow: var(--glass-shadow), 0 0 26px rgba(236, 72, 153, 0.14);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -286,7 +291,10 @@ body.legal-page::-webkit-scrollbar {
 }
 
 .legal-footer-icon {
-  color: var(--brand-lotus);
+  width: 24px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
 }
 
 .legal-footer-title {

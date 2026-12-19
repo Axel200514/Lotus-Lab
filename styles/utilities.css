@@ -82,3 +82,127 @@ textarea,
   -webkit-tap-highlight-color: transparent !important;
   -webkit-touch-callout: none;
 }
+
+@keyframes lotus-orbit {
+  from {
+    transform: translate3d(-50%, -50%, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(-50%, -50%, 0) rotate(360deg);
+  }
+}
+
+@keyframes lotus-radar-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.lotus-orbit-border {
+  --orbit-size: 620px;
+  --orbit-speed: 6.5s;
+  --orbit-inset: 1.5px;
+  --orbit-radius: var(--radius-lg);
+  --orbit-base: rgba(236, 72, 153, 0.22);
+  --orbit-color: rgba(236, 72, 153, 0.34);
+  --orbit-peak: rgba(249, 168, 212, 0.85);
+  --orbit-bg: #12151f;
+  --orbit-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--orbit-base);
+  border: none;
+  border-radius: var(--orbit-radius);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.lotus-orbit-border::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--orbit-size);
+  height: var(--orbit-size);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 65deg,
+    var(--orbit-color) 115deg,
+    var(--orbit-peak) 145deg,
+    var(--orbit-color) 175deg,
+    transparent 225deg 245deg,
+    var(--orbit-color) 295deg,
+    var(--orbit-peak) 325deg,
+    var(--orbit-color) 350deg,
+    transparent 360deg
+  );
+  transform: translate3d(-50%, -50%, 0) rotate(0deg);
+  z-index: -2;
+  pointer-events: none;
+  animation: lotus-orbit var(--orbit-speed) linear infinite;
+}
+
+.lotus-orbit-border::after {
+  content: "";
+  position: absolute;
+  inset: var(--orbit-inset);
+  border-radius: calc(var(--orbit-radius) - var(--orbit-inset));
+  background: var(--orbit-bg);
+  box-shadow: var(--orbit-inner-shadow);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.lotus-radar-ring {
+  --radar-speed: 3.6s;
+  --radar-blink-speed: 2.6s;
+  --radar-inset: 1.5px;
+  --radar-bg: radial-gradient(circle at 50% 35%, rgba(236, 72, 153, 0.18) 0%, rgba(18, 22, 30, 0.96) 74%);
+  --radar-inner-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.16);
+  position: relative;
+  border-radius: var(--radius-full);
+  background: rgba(236, 72, 153, 0.24);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.lotus-radar-ring::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150%;
+  height: 150%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 210deg,
+    rgba(244, 114, 182, 0.35) 255deg,
+    #ec4899 300deg,
+    #fbcfe8 330deg,
+    #ec4899 348deg,
+    transparent 360deg
+  );
+  transform: translate3d(-50%, -50%, 0) rotate(0deg);
+  z-index: -2;
+  pointer-events: none;
+  animation: lotus-orbit var(--radar-speed) linear infinite, lotus-radar-blink var(--radar-blink-speed) ease-in-out infinite;
+}
+
+.lotus-radar-ring::after {
+  content: "";
+  position: absolute;
+  inset: var(--radar-inset);
+  border-radius: var(--radius-full);
+  background: var(--radar-bg);
+  box-shadow: var(--radar-inner-shadow);
+  z-index: -1;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lotus-orbit-border::before,
+  .lotus-radar-ring::before {
+    animation: none;
+  }
+}
