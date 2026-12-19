@@ -26,6 +26,32 @@ export class SavedService {
     return StorageUtils.toggleSave(pin);
   }
 
+  removePins(pinIds = []) {
+    const idSet = new Set(Array.from(pinIds || [], (id) => String(id)));
+    if (idSet.size === 0) {
+      const total = StorageUtils.getSavedPins().length;
+      return { removedCount: 0, remainingCount: total };
+    }
+    const currentPins = StorageUtils.getSavedPins();
+    const remaining = currentPins.filter((p) => !idSet.has(String(p.id)));
+    const removedCount = currentPins.length - remaining.length;
+    if (removedCount > 0) {
+      StorageUtils.setSavedPins(remaining);
+      StorageUtils.clearIdeasCache();
+    }
+    return { removedCount, remainingCount: remaining.length };
+  }
+
+  clearAll() {
+    const currentPins = StorageUtils.getSavedPins();
+    const removedCount = currentPins.length;
+    if (removedCount > 0) {
+      StorageUtils.setSavedPins([]);
+      StorageUtils.clearIdeasCache();
+    }
+    return { removedCount, remainingCount: 0 };
+  }
+
   importPins(importedData) {
     let pinList = [];
     if (importedData && typeof importedData === "object" && !Array.isArray(importedData)) {
