@@ -1,11 +1,11 @@
 import { AppRouter } from "./app.routes.js?v=6.5";
 import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.5";
 import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.5";
-import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.5";
+import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.10";
 import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.19";
 import { PinService } from "../modules/pins/services/pin.service.js?v=6.5";
 import { SavedService } from "../modules/saved/services/saved.service.js?v=6.5";
-import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.5";
+import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.10";
 import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.5";
 import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.5";
 import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.5";
@@ -13,7 +13,7 @@ import { ExploreMainComponent } from "../modules/explore/components/explore-main
 import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.5";
 import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.5";
 import { NetworkService } from "../modules/core/services/network.service.js?v=6.5";
-import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.5";
+import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.10";
 
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";

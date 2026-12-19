@@ -17,7 +17,8 @@ export function showToast(options, customDuration, customType) {
       subtitle: options.subtitle || "",
       duration: options.duration || 3000,
       type: options.type || "default",
-      icon: options.icon || (options.type === "success" ? "sparkle" : "default")
+      icon: options.icon || (options.type === "success" ? "sparkle" : "default"),
+      onClick: typeof options.onClick === "function" ? options.onClick : null
     };
   }
 
@@ -56,7 +57,7 @@ export function showToast(options, customDuration, customType) {
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
 
-  if (opts.icon === "sparkle" || opts.type === "success") {
+  if (opts.icon === "sparkle") {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", "M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z");
     svg.appendChild(path);
@@ -133,9 +134,8 @@ export function showToast(options, customDuration, customType) {
   progressWrap.appendChild(progressBar);
   toast.appendChild(progressWrap);
 
-  toast.className = `toast-notification toast-${opts.type} d-none`;
+  toast.className = `toast-notification toast-${opts.type}`;
   void toast.offsetWidth;
-  toast.classList.remove("d-none");
   toast.classList.add("show");
 
   let remainingMs = opts.duration;
@@ -184,7 +184,12 @@ export function showToast(options, customDuration, customType) {
     dismiss();
   };
 
-  toast.onclick = () => dismiss();
+  toast.onclick = () => {
+    if (opts.onClick) {
+      opts.onClick();
+    }
+    dismiss();
+  };
 
   scheduleDismiss(remainingMs);
 }

@@ -1,4 +1,4 @@
-import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.5";
+import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.10";
 import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.5";
 import { API_CONFIG } from "../../../../app/app.config.js?v=6.5";
 import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.5";
@@ -666,6 +666,7 @@ export class ModalComponent {
 
     this.img.onload = null;
     this.img.onerror = null;
+    this.img.decoding = "async";
     this.img.removeAttribute("src");
     this.img.referrerPolicy = "no-referrer";
     this.img.alt = pin.title;
@@ -679,6 +680,24 @@ export class ModalComponent {
       }
     };
 
+    const swapModalImg = (sourceImg, url, afterSwap = null) => {
+      const apply = () => {
+        if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
+          return;
+        }
+        this.img.decoding = "sync";
+        this.img.src = url;
+        if (typeof afterSwap === "function") {
+          afterSwap();
+        }
+      };
+      if (sourceImg && typeof sourceImg.decode === "function") {
+        sourceImg.decode().then(apply, apply);
+      } else {
+        apply();
+      }
+    };
+
     let fullPreloadStarted = false;
     const preloadFullIfAllowed = (loadedUrl) => {
       if (fullPreloadStarted || !pin.fullUrl || pin.fullUrl === loadedUrl) return;
@@ -688,9 +707,7 @@ export class ModalComponent {
       const nativeImg = new Image();
       nativeImg.referrerPolicy = "no-referrer";
       nativeImg.onload = () => {
-        if (this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
-          this.img.src = pin.fullUrl;
-        }
+        swapModalImg(nativeImg, pin.fullUrl);
       };
       nativeImg.src = pin.fullUrl;
     };
@@ -704,9 +721,10 @@ export class ModalComponent {
           return;
         }
         NetworkService.measureAndRecordImageLoad(sampleCandidate, sampleStartedAt, true, true);
-        this.img.src = sampleCandidate;
-        hideSpinner();
-        preloadFullIfAllowed(sampleCandidate);
+        swapModalImg(sampleImg, sampleCandidate, () => {
+          hideSpinner();
+          preloadFullIfAllowed(sampleCandidate);
+        });
       };
       sampleImg.onerror = () => {
         if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
@@ -719,10 +737,7 @@ export class ModalComponent {
           const fallbackImg = new Image();
           fallbackImg.referrerPolicy = "no-referrer";
           fallbackImg.onload = () => {
-            if (this.isOpen && this.activePin && this.activePin.id === pin.id && this.modalRenderSeq === renderSeq) {
-              this.img.src = pin.fullUrl;
-              hideSpinner();
-            }
+            swapModalImg(fallbackImg, pin.fullUrl, hideSpinner);
           };
           fallbackImg.onerror = () => hideSpinner();
           fallbackImg.src = pin.fullUrl;
@@ -740,6 +755,7 @@ export class ModalComponent {
       sampleProbe.referrerPolicy = "no-referrer";
       sampleProbe.src = sampleCandidate;
       if (sampleProbe.complete && sampleProbe.naturalWidth > 0) {
+        this.img.decoding = "sync";
         this.img.onload = () => {
           if (this.modalRenderSeq !== renderSeq) return;
           hideSpinner();
@@ -1041,7 +1057,7 @@ export class ModalComponent {
       img.loading = isEagerRelated ? "eager" : "lazy";
       img.decoding = "async";
       img.width = relPin.width || 400;
-      img.height = relPin.height || Math.round((relPin.width || 400) * ratio);
+      img.height = Math.round((relPin.width || 400) * ratio);
       img.alt = relPin.title;
 
       const sampleSrc = relPin.sampleUrl || relPin.previewUrl || "";
@@ -1049,13 +1065,13 @@ export class ModalComponent {
         || deriveSafebooruThumbnailUrl(sampleSrc || relPin.fullUrl)
         || sampleSrc;
       const shouldDirectLoad = canDirectLoadGridImage(sampleSrc, relPin);
-      const initialSrc = shouldDirectLoad ? (sampleSrc || thumbSrc) : (thumbSrc || sampleSrc);
-      const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
       const fallbackSources = [...new Set(
         shouldDirectLoad
-          ? [sampleSrc, thumbSrc].filter(Boolean)
+          ? [sampleSrc, config.allowOriginalGridUpgrade ? relPin.fullUrl : "", thumbSrc].filter(Boolean)
           : [thumbSrc, sampleSrc].filter(Boolean)
       )];
+      const initialSrc = fallbackSources[0] || "";
+      const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
 
       let baseLoadStartedAt = 0;
       let baseLoadStarted = false;
@@ -1264,7 +1280,8 @@ export class ModalComponent {
           if (hasDistinctSample && tryUpgrade) {
             this.relatedUpgradeTriggers.add(tryUpgrade);
           }
-          img.classList.remove("error", "loaded");
+          img.decoding = "async";
+          img.classList.remove("error", "loaded", "is-cached");
           attachObserver();
           startBaseLoad(true);
         });
@@ -1272,7 +1289,7 @@ export class ModalComponent {
       };
 
       const canAutoUpgrade = () => {
-        if (!hasDistinctSample || isUpgraded) return false;
+        if (!hasDistinctSample || isUpgraded || sourceIdx !== 0) return false;
         return canAutoUpgradeImage(sampleSrc, initialSrc, relPin);
       };
 
@@ -1305,14 +1322,22 @@ export class ModalComponent {
             isUpgrading = true;
             const hiRes = new Image();
             hiRes.referrerPolicy = "no-referrer";
-            hiRes.onload = () => {
+            const applyHiRes = () => {
               isUpgrading = false;
               if (this.isOpen && img.isConnected) {
                 isUpgraded = true;
                 cleanupObserver();
+                img.decoding = "sync";
                 img.src = candidates[candIdx];
               }
               done();
+            };
+            hiRes.onload = () => {
+              if (typeof hiRes.decode === "function") {
+                hiRes.decode().then(applyHiRes, applyHiRes);
+              } else {
+                applyHiRes();
+              }
             };
             hiRes.onerror = () => {
               candIdx += 1;
@@ -1357,7 +1382,16 @@ export class ModalComponent {
             shouldDirectLoad
           );
         }
-        img.classList.add("loaded");
+        if (fromSyncCache) {
+          img.classList.add("is-cached", "loaded");
+        } else if (!img.classList.contains("loaded")) {
+          const reveal = () => img.classList.add("loaded");
+          if (typeof img.decode === "function") {
+            img.decode().then(reveal, reveal);
+          } else {
+            reveal();
+          }
+        }
         notifyCardSettled();
         if (!hasDistinctSample || isUpgraded) {
           cleanupObserver();
@@ -1371,10 +1405,10 @@ export class ModalComponent {
       img.addEventListener("load", () => onImageLoaded(false));
 
       img.onerror = () => {
+        if (!baseLoadStarted || isUpgraded) return;
         sourceIdx += 1;
         if (sourceIdx < fallbackSources.length) {
           const nextSrc = fallbackSources[sourceIdx];
-          isUpgraded = true;
           img.loading = "eager";
           if (nextSrc && img.src !== nextSrc) {
             img.src = nextSrc;
@@ -1392,7 +1426,14 @@ export class ModalComponent {
       };
 
       const hasIntersectionObserver = "IntersectionObserver" in window;
-      if (isEagerRelated || !hasIntersectionObserver) {
+      if (!(config.isWideViewport || config.tier !== "fast")) {
+        baseLoadStarted = true;
+        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+        img.src = initialSrc;
+        if (img.complete && img.naturalWidth > 0) {
+          onImageLoaded(true);
+        }
+      } else if (isEagerRelated || !hasIntersectionObserver) {
         startBaseLoad(true);
       }
 
