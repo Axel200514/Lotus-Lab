@@ -1,5 +1,5 @@
-import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.4";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.4";
+import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.5";
+import { PinModel } from "../../shared/models/pin.model.js?v=6.5";
 
 const MAX_IMPORT_PINS = 2000;
 const MAX_TOTAL_PINS = 2500;

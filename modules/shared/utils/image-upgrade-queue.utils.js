@@ -1,4 +1,4 @@
-import { NetworkService } from "../../core/services/network.service.js?v=6.4";
+import { NetworkService } from "../../core/services/network.service.js?v=6.5";
 
 const DEFAULT_MAX_CONCURRENT_BASE_LOADS = 6;
 const DEFAULT_MAX_CONCURRENT_UPGRADES = 3;

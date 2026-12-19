@@ -1,4 +1,4 @@
-import { NetworkService } from "./network.service.js?v=6.4";
+import { NetworkService } from "./network.service.js?v=6.5";
 
 export class HttpService {
   static shouldSkipTelemetry(url, trackNetwork = true) {

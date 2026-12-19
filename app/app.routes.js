@@ -1,4 +1,4 @@
-import { APP_ROUTES } from "./app.config.js?v=6.4";
+import { APP_ROUTES } from "./app.config.js?v=6.5";
 
 function safeDecode(value) {
   try {

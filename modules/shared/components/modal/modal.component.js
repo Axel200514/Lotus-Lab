@@ -1,8 +1,8 @@
-import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.4";
-import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.4";
-import { API_CONFIG } from "../../../../app/app.config.js?v=6.4";
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.4";
-import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.4";
+import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.5";
+import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.5";
+import { API_CONFIG } from "../../../../app/app.config.js?v=6.5";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.5";
+import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.5";
 
 export class ModalComponent {
   constructor(onTagClick, onToggleSave, fetchRelatedPins, options = {}) {
