@@ -7,7 +7,7 @@ import { PwaInstallComponent } from "../modules/shared/components/pwa-install/pw
 import { PinService } from "../modules/pins/services/pin.service.js?v=6.5";
 import { SavedService } from "../modules/saved/services/saved.service.js?v=6.16";
 import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.10";
-import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.5";
+import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.21";
 import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.5";
 import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.5";
 import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.5";
@@ -159,6 +159,10 @@ class LotusApp {
       {
         deduplicateByArtworkKey: false,
         onPinClick: (pin) => {
+          if (this.savedList && this.savedList.isSelectionMode()) {
+            this.savedList.togglePinSelection(pin.id);
+            return;
+          }
           this.pinModalRequestSeq += 1;
           const isSaved = this.savedService.isSaved(pin.id);
           this.modal.open(pin, isSaved);
@@ -372,6 +376,9 @@ class LotusApp {
   }
 
   setSavedViewVisible(isSaved) {
+    if (!isSaved && this.savedList && this.savedList.isSelectionMode()) {
+      this.savedList.exitSelectionMode();
+    }
     if (this.savedView) this.savedView.classList.toggle("d-none", !isSaved);
     if (this.savedGridContainer) this.savedGridContainer.classList.toggle("d-none", !isSaved);
     this.exploreView.classList.add("d-none");

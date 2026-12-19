@@ -1,4 +1,4 @@
-import { showToast } from "../../../shared/utils/ui.utils.js?v=6.5";
+import { showToast } from "../../../shared/utils/ui.utils.js?v=6.10";
 import { NetworkService } from "../../../core/services/network.service.js?v=6.5";
 
 export class SavedListComponent {
@@ -7,14 +7,39 @@ export class SavedListComponent {
     this.savedService = savedService;
     this.loaderComponent = loaderComponent;
     this.onExploreClick = onExploreClick;
+    this.savedView = document.getElementById("saved-view");
     this.countBadge = document.getElementById("saved-count-badge");
+    this.actionsGroup = document.getElementById("saved-actions-group");
+    this.selectionGroup = document.getElementById("saved-selection-group");
     this.importBtn = document.getElementById("saved-import-btn");
     this.exportBtn = document.getElementById("saved-export-btn");
+    this.selectBtn = document.getElementById("saved-select-btn");
+    this.clearBtn = document.getElementById("saved-clear-btn");
+    this.selectAllBtn = document.getElementById("saved-select-all-btn");
+    this.selectAllLabel = document.getElementById("saved-select-all-label");
+    this.deleteSelectedBtn = document.getElementById("saved-delete-selected-btn");
+    this.deleteSelectedLabel = document.getElementById("saved-delete-selected-label");
+    this.cancelSelectBtn = document.getElementById("saved-cancel-select-btn");
     this.fileInput = document.getElementById("saved-import-input");
+    this.confirmDialog = document.getElementById("saved-confirm-dialog");
+    this.confirmTitle = document.getElementById("saved-confirm-title");
+    this.confirmDesc = document.getElementById("saved-confirm-desc");
+    this.confirmCancelBtn = document.getElementById("saved-confirm-cancel");
+    this.confirmAcceptBtn = document.getElementById("saved-confirm-accept");
     this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.allSavedPins = [];
     this.loadedOffset = 0;
+    this.selectionMode = false;
+    this.selectedIds = new Set();
+    this.visibleCardIds = new Set();
+    this.selectionObserver = null;
+    this.confirmCallback = null;
+    this.confirmHideTimer = null;
     this.initActions();
+  }
+
+  isSelectionMode() {
+    return this.selectionMode;
   }
 
   initActions() {
@@ -150,9 +175,367 @@ export class SavedListComponent {
         });
       });
     }
+
+    if (this.selectBtn) {
+      this.selectBtn.addEventListener("click", () => {
+        this.enterSelectionMode();
+      });
+    }
+
+    if (this.clearBtn) {
+      this.clearBtn.addEventListener("click", () => {
+        this.handleClearAll();
+      });
+    }
+
+    if (this.selectAllBtn) {
+      this.selectAllBtn.addEventListener("click", () => {
+        this.toggleSelectAll();
+      });
+    }
+
+    if (this.deleteSelectedBtn) {
+      this.deleteSelectedBtn.addEventListener("click", () => {
+        this.handleDeleteSelected();
+      });
+    }
+
+    if (this.cancelSelectBtn) {
+      this.cancelSelectBtn.addEventListener("click", () => {
+        this.exitSelectionMode();
+      });
+    }
+
+    if (this.confirmCancelBtn) {
+      this.confirmCancelBtn.addEventListener("click", () => {
+        this.closeConfirmDialog();
+      });
+    }
+
+    if (this.confirmAcceptBtn) {
+      this.confirmAcceptBtn.addEventListener("click", () => {
+        const cb = this.confirmCallback;
+        this.closeConfirmDialog();
+        if (typeof cb === "function") {
+          cb();
+        }
+      });
+    }
+
+    if (this.confirmDialog) {
+      this.confirmDialog.addEventListener("click", (e) => {
+        if (e.target === this.confirmDialog) {
+          this.closeConfirmDialog();
+        }
+      });
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (this.confirmDialog && !this.confirmDialog.classList.contains("d-none")) {
+        this.closeConfirmDialog();
+        return;
+      }
+      if (this.selectionMode) {
+        this.exitSelectionMode();
+      }
+    });
+  }
+
+  openConfirmDialog({ title, description, confirmLabel, onConfirm }) {
+    if (!this.confirmDialog) {
+      if (typeof onConfirm === "function") {
+        onConfirm();
+      }
+      return;
+    }
+
+    if (this.confirmHideTimer) {
+      clearTimeout(this.confirmHideTimer);
+      this.confirmHideTimer = null;
+    }
+
+    if (this.confirmTitle) {
+      this.confirmTitle.textContent = title;
+    }
+    if (this.confirmDesc) {
+      this.confirmDesc.textContent = description;
+    }
+    if (this.confirmAcceptBtn) {
+      this.confirmAcceptBtn.textContent = confirmLabel || "Confirm";
+    }
+
+    this.confirmCallback = onConfirm;
+    this.confirmDialog.classList.remove("d-none");
+    void this.confirmDialog.offsetWidth;
+    this.confirmDialog.classList.add("show");
+  }
+
+  closeConfirmDialog() {
+    this.confirmCallback = null;
+    if (!this.confirmDialog || this.confirmDialog.classList.contains("d-none")) return;
+    if (this.confirmHideTimer) {
+      clearTimeout(this.confirmHideTimer);
+    }
+    this.confirmDialog.classList.remove("show");
+    this.confirmHideTimer = setTimeout(() => {
+      this.confirmHideTimer = null;
+      if (this.confirmDialog) {
+        this.confirmDialog.classList.add("d-none");
+      }
+    }, 210);
+  }
+
+  updateActionVisibility(count) {
+    const hasPins = count > 0;
+    if (this.selectBtn) {
+      this.selectBtn.classList.toggle("d-none", !hasPins);
+    }
+    if (this.clearBtn) {
+      this.clearBtn.classList.toggle("d-none", !hasPins);
+    }
+  }
+
+  isCardInViewport(card) {
+    if (!card || typeof card.getBoundingClientRect !== "function") return true;
+    const rect = card.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    return rect.bottom >= -120 && rect.top <= vh + 120;
+  }
+
+  disconnectSelectionObserver() {
+    if (this.selectionObserver) {
+      this.selectionObserver.disconnect();
+      this.selectionObserver = null;
+    }
+    this.visibleCardIds.clear();
+  }
+
+  observeSelectionCards() {
+    if (!this.selectionMode || !("IntersectionObserver" in window)) return;
+    const container = this.pinListComponent && this.pinListComponent.container;
+    if (!container) return;
+
+    if (!this.selectionObserver) {
+      this.selectionObserver = new IntersectionObserver(
+        (entries) => {
+          if (!this.selectionMode) return;
+          for (const entry of entries) {
+            const card = entry.target;
+            const id = card && card.dataset ? String(card.dataset.id || "") : "";
+            if (!id) continue;
+            if (entry.isIntersecting) {
+              this.visibleCardIds.add(id);
+            } else {
+              this.visibleCardIds.delete(id);
+            }
+            this.applyCardSelectionState(card, this.selectedIds.has(id), entry.isIntersecting, false);
+          }
+        },
+        { rootMargin: "120px 0px" }
+      );
+    }
+
+    const cards = container.querySelectorAll(".pin-card");
+    for (const card of cards) {
+      this.selectionObserver.observe(card);
+    }
+  }
+
+  applyCardSelectionState(card, isSelected, isVisible, forceRestart = false) {
+    if (!card) return;
+    card.classList.toggle("is-selected", Boolean(isSelected));
+    const mediaWrap = card.querySelector(".pin-media-wrapper");
+    if (!mediaWrap) return;
+
+    const shouldAnimate = Boolean(this.selectionMode && isSelected && isVisible);
+    if (shouldAnimate) {
+      if (forceRestart && !mediaWrap.classList.contains("lotus-orbit-border")) {
+        void mediaWrap.offsetWidth;
+      }
+      mediaWrap.classList.add("lotus-orbit-border");
+    } else {
+      mediaWrap.classList.remove("lotus-orbit-border");
+    }
+  }
+
+  enterSelectionMode() {
+    if (this.allSavedPins.length === 0) return;
+    this.selectionMode = true;
+    this.selectedIds.clear();
+    if (this.savedView) {
+      this.savedView.classList.add("selection-mode");
+    }
+    if (this.actionsGroup) {
+      this.actionsGroup.classList.add("d-none");
+    }
+    if (this.selectionGroup) {
+      this.selectionGroup.classList.remove("d-none");
+    }
+    this.observeSelectionCards();
+    this.syncRenderedSelection();
+    this.updateSelectionUI();
+  }
+
+  exitSelectionMode() {
+    this.closeConfirmDialog();
+    this.disconnectSelectionObserver();
+    this.selectionMode = false;
+    this.selectedIds.clear();
+    if (this.savedView) {
+      this.savedView.classList.remove("selection-mode");
+    }
+    if (this.selectionGroup) {
+      this.selectionGroup.classList.add("d-none");
+    }
+    if (this.actionsGroup) {
+      this.actionsGroup.classList.remove("d-none");
+    }
+    this.syncRenderedSelection();
+    this.updateCount(this.allSavedPins.length);
+  }
+
+  togglePinSelection(pinId) {
+    if (!this.selectionMode || !pinId) return;
+    const key = String(pinId);
+    const willSelect = !this.selectedIds.has(key);
+    if (willSelect) {
+      this.selectedIds.add(key);
+    } else {
+      this.selectedIds.delete(key);
+    }
+
+    const container = this.pinListComponent && this.pinListComponent.container;
+    if (container) {
+      const escapedId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+        ? CSS.escape(key)
+        : key.replace(/["\\]/g, "\\$&");
+      const card = container.querySelector(`.pin-card[data-id="${escapedId}"]`);
+      if (card) {
+        const isVisible = this.isCardInViewport(card);
+        if (isVisible) {
+          this.visibleCardIds.add(key);
+        }
+        this.applyCardSelectionState(card, willSelect, isVisible, true);
+      }
+    }
+    this.updateSelectionUI();
+  }
+
+  toggleSelectAll() {
+    if (!this.selectionMode || this.allSavedPins.length === 0) return;
+    const allSelected = this.selectedIds.size === this.allSavedPins.length;
+    if (allSelected) {
+      this.selectedIds.clear();
+    } else {
+      for (const pin of this.allSavedPins) {
+        if (pin && pin.id) {
+          this.selectedIds.add(String(pin.id));
+        }
+      }
+    }
+    this.syncRenderedSelection();
+    this.updateSelectionUI();
+  }
+
+  syncRenderedSelection() {
+    const container = this.pinListComponent && this.pinListComponent.container;
+    if (!container) return;
+    const cards = container.querySelectorAll(".pin-card");
+    const hasObserver = "IntersectionObserver" in window;
+    for (const card of cards) {
+      const id = card.dataset ? String(card.dataset.id || "") : "";
+      const selected = this.selectionMode && this.selectedIds.has(id);
+      const visible = !hasObserver || this.visibleCardIds.has(id) || this.isCardInViewport(card);
+      if (visible && id && this.selectionMode) {
+        this.visibleCardIds.add(id);
+      }
+      this.applyCardSelectionState(card, selected, visible, false);
+    }
+  }
+
+  updateSelectionUI() {
+    const selectedCount = this.selectedIds.size;
+    const totalCount = this.allSavedPins.length;
+
+    if (this.countBadge) {
+      this.countBadge.textContent = `${selectedCount} selected`;
+    }
+
+    if (this.selectAllLabel) {
+      this.selectAllLabel.textContent = selectedCount > 0 && selectedCount === totalCount
+        ? "Deselect all"
+        : "Select all";
+    }
+
+    if (this.deleteSelectedBtn) {
+      this.deleteSelectedBtn.disabled = selectedCount === 0;
+    }
+
+    if (this.deleteSelectedLabel) {
+      this.deleteSelectedLabel.textContent = selectedCount > 0 ? `Delete (${selectedCount})` : "Delete";
+    }
+  }
+
+  handleDeleteSelected() {
+    const count = this.selectedIds.size;
+    if (count === 0) return;
+    const idsToRemove = Array.from(this.selectedIds);
+    this.openConfirmDialog({
+      title: `Remove ${count} selected pin${count === 1 ? "" : "s"}?`,
+      description: count === 1
+        ? "This illustration will be removed from your local collection."
+        : "The selected illustrations will be removed from your local collection.",
+      confirmLabel: `Remove (${count})`,
+      onConfirm: () => {
+        const result = this.savedService.removePins(idsToRemove);
+        this.exitSelectionMode();
+        this.render();
+        this.updateCount(result.remainingCount, true);
+        if (result.removedCount > 0) {
+          showToast({
+            title: `Removed ${result.removedCount} pin${result.removedCount === 1 ? "" : "s"}`,
+            subtitle: result.remainingCount === 0 ? "Your collection is now clean" : `${result.remainingCount} remaining in collections`,
+            type: "success",
+            icon: "check",
+            duration: 2800
+          });
+        }
+      }
+    });
+  }
+
+  handleClearAll() {
+    const total = this.allSavedPins.length;
+    if (total === 0) return;
+    this.openConfirmDialog({
+      title: "Clear entire collection?",
+      description: `This will remove all ${total} saved pin${total === 1 ? "" : "s"} from this browser. Export a backup first if you want to keep them.`,
+      confirmLabel: "Clear All",
+      onConfirm: () => {
+        const result = this.savedService.clearAll();
+        this.exitSelectionMode();
+        this.render();
+        this.updateCount(0, true);
+        if (result.removedCount > 0) {
+          showToast({
+            title: "Collection cleared",
+            subtitle: `Removed ${result.removedCount} pin${result.removedCount === 1 ? "" : "s"}`,
+            type: "success",
+            icon: "check",
+            duration: 2800
+          });
+        }
+      }
+    });
   }
 
   updateCount(count, animate = false) {
+    this.updateActionVisibility(count);
+    if (this.selectionMode) {
+      this.updateSelectionUI();
+      return;
+    }
     if (this.countBadge) {
       this.countBadge.textContent = `${count} Pin${count === 1 ? "" : "s"}`;
       if (animate) {
@@ -165,6 +548,9 @@ export class SavedListComponent {
   }
 
   render() {
+    if (this.selectionMode) {
+      this.exitSelectionMode();
+    }
     this.pageSize = NetworkService.getAdaptiveConfig().savedPageSize;
     this.pinListComponent.clear();
     this.allSavedPins = this.savedService.getSavedPins();
@@ -192,11 +578,16 @@ export class SavedListComponent {
     if (nextBatch.length > 0) {
       this.loadedOffset += nextBatch.length;
       this.pinListComponent.renderPins(nextBatch);
+      if (this.selectionMode) {
+        this.observeSelectionCards();
+        this.syncRenderedSelection();
+      }
     }
   }
 
   removePin(pinId) {
     if (!pinId) return;
+    this.selectedIds.delete(String(pinId));
     const removedIdx = this.allSavedPins.findIndex((p) => p.id === pinId);
     if (removedIdx >= 0) {
       this.allSavedPins.splice(removedIdx, 1);
@@ -205,12 +596,18 @@ export class SavedListComponent {
       }
     }
     this.pinListComponent.removePin(pinId, { reflow: true });
+    if (this.allSavedPins.length === 0 && this.selectionMode) {
+      this.exitSelectionMode();
+    }
     this.updateCount(this.allSavedPins.length);
     if (this.pinListComponent.renderedPins.length === 0) {
       if (this.allSavedPins.length > 0) {
         const nextBatch = this.allSavedPins.slice(0, this.pageSize);
         this.loadedOffset = nextBatch.length;
         this.pinListComponent.renderPins(nextBatch);
+        if (this.selectionMode) {
+          this.syncRenderedSelection();
+        }
       } else {
         this.loadedOffset = 0;
         this.renderSavedEmpty();
@@ -225,13 +622,45 @@ export class SavedListComponent {
     const wrap = document.createElement("div");
     wrap.className = "empty-state visible w-full";
 
-    const title = document.createElement("h2");
-    title.className = "empty-title";
-    title.textContent = "No saved pins yet";
+    const template = document.getElementById("empty-state-template");
+    if (template && template.content) {
+      const fragment = template.content.cloneNode(true);
+      const titleEl = fragment.querySelector(".empty-title");
+      const descEl = fragment.querySelector(".empty-desc");
+      if (titleEl) {
+        titleEl.textContent = "No saved pins yet";
+      }
+      if (descEl) {
+        descEl.textContent = "Start collecting art while exploring, or import an existing collection file.";
+      }
+      wrap.appendChild(fragment);
+    } else {
+      const emblem = document.createElement("div");
+      emblem.className = "empty-emblem lotus-radar-ring";
+      emblem.setAttribute("aria-hidden", "true");
 
-    const desc = document.createElement("p");
-    desc.className = "empty-desc";
-    desc.textContent = "Start collecting art while exploring, or import an existing collection file.";
+      const img = document.createElement("img");
+      img.className = "empty-emblem-img";
+      img.src = "./docs/assets/lotus-logo.png";
+      img.alt = "";
+      img.width = 48;
+      img.height = 35;
+      img.loading = "lazy";
+      img.decoding = "async";
+      emblem.appendChild(img);
+
+      const title = document.createElement("h2");
+      title.className = "empty-title";
+      title.textContent = "No saved pins yet";
+
+      const desc = document.createElement("p");
+      desc.className = "empty-desc";
+      desc.textContent = "Start collecting art while exploring, or import an existing collection file.";
+
+      wrap.appendChild(emblem);
+      wrap.appendChild(title);
+      wrap.appendChild(desc);
+    }
 
     const actionsWrap = document.createElement("div");
     actionsWrap.className = "saved-empty-actions";
@@ -264,8 +693,6 @@ export class SavedListComponent {
     actionsWrap.appendChild(exploreBtn);
     actionsWrap.appendChild(emptyImportBtn);
 
-    wrap.appendChild(title);
-    wrap.appendChild(desc);
     wrap.appendChild(actionsWrap);
 
     container.appendChild(wrap);
