@@ -22,35 +22,5 @@
       "type": "image/png",
       "purpose": "any"
     }
-  ],
-  "screenshots": [
-    {
-      "src": "./docs/assets/pc-home.png",
-      "sizes": "1917x1079",
-      "type": "image/png",
-      "form_factor": "wide",
-      "label": "Lotus Visual Art Feed on Desktop"
-    },
-    {
-      "src": "./docs/assets/pc-explore.png",
-      "sizes": "1918x1079",
-      "type": "image/png",
-      "form_factor": "wide",
-      "label": "Explore Franchises & Trends on Desktop"
-    },
-    {
-      "src": "./docs/assets/mobile-home.jpg",
-      "sizes": "460x1024",
-      "type": "image/jpeg",
-      "form_factor": "narrow",
-      "label": "Lotus Visual Art Feed on Mobile"
-    },
-    {
-      "src": "./docs/assets/mobile-explore.jpg",
-      "sizes": "460x1024",
-      "type": "image/jpeg",
-      "form_factor": "narrow",
-      "label": "Explore Franchises & Trends on Mobile"
-    }
   ]
 }

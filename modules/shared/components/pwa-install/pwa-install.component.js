@@ -11,6 +11,7 @@ export class PwaInstallComponent {
     this.hideTimer = null;
     this.removeTimer = null;
     this.bannerEl = null;
+    this.isPrompting = false;
     this.isIos = this.detectIos();
     this.init();
   }
@@ -66,6 +67,7 @@ export class PwaInstallComponent {
 
   handlePromptReady(promptEvent) {
     if (!promptEvent || this.isStandalone() || window.__lotusAppInstalled) return;
+    if (this.deferredPrompt === promptEvent && (this.showTimer || this.bannerEl)) return;
     this.deferredPrompt = promptEvent;
     if (!this.wasPromptedToday()) {
       this.scheduleDailyBanner();
@@ -75,11 +77,13 @@ export class PwaInstallComponent {
   init() {
     if (this.isStandalone() || window.__lotusAppInstalled) return;
 
-    window.addEventListener("beforeinstallprompt", (event) => {
-      event.preventDefault();
-      window.__lotusDeferredPrompt = event;
-      this.handlePromptReady(event);
-    });
+    if (!window.__lotusPwaBootstrapReady) {
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        window.__lotusDeferredPrompt = event;
+        this.handlePromptReady(event);
+      });
+    }
 
     window.addEventListener("lotus:pwa-prompt-ready", () => {
       this.handlePromptReady(window.__lotusDeferredPrompt);
@@ -212,16 +216,24 @@ export class PwaInstallComponent {
     }
     if (ctaBtn) {
       if (showInstallButton) {
+        banner.classList.add("is-actionable");
         ctaBtn.classList.remove("d-none");
-        ctaBtn.addEventListener("click", () => {
+        ctaBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          this.promptInstall();
+        });
+        banner.addEventListener("click", (event) => {
+          if (closeBtn && closeBtn.contains(event.target)) return;
           this.promptInstall();
         });
       } else {
+        banner.classList.remove("is-actionable");
         ctaBtn.classList.add("d-none");
       }
     }
     if (closeBtn) {
-      closeBtn.addEventListener("click", () => {
+      closeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
         this.dismissBanner();
       });
     }
@@ -253,16 +265,20 @@ export class PwaInstallComponent {
       }, Math.max(200, delay));
     };
 
-    banner.addEventListener("mouseenter", () => {
+    const pauseAutoHide = () => {
       if (this.hideTimer) {
         clearTimeout(this.hideTimer);
         this.hideTimer = null;
         remainingMs = Math.max(500, remainingMs - (Date.now() - startedAt));
       }
-    });
+    };
+
+    banner.addEventListener("mouseenter", pauseAutoHide);
+    banner.addEventListener("pointerdown", pauseAutoHide, { passive: true });
+    banner.addEventListener("touchstart", pauseAutoHide, { passive: true });
 
     banner.addEventListener("mouseleave", () => {
-      if (this.bannerEl === banner && banner.classList.contains("show")) {
+      if (this.bannerEl === banner && banner.classList.contains("show") && !this.isPrompting) {
         scheduleAutoHide(remainingMs);
       }
     });
@@ -288,15 +304,65 @@ export class PwaInstallComponent {
     }, 260);
   }
 
-  async promptInstall() {
+  showManualInstallHint() {
+    showToast({
+      title: "Install Lotus",
+      subtitle: "Open your browser menu and tap Install app",
+      type: "default",
+      icon: "info",
+      duration: 4500
+    });
+  }
+
+  promptInstall() {
+    if (this.isPrompting) return;
     const promptEvent = this.deferredPrompt || window.__lotusDeferredPrompt;
-    this.dismissBanner();
-    if (!promptEvent) return;
+    if (!promptEvent || typeof promptEvent.prompt !== "function") {
+      this.dismissBanner();
+      this.showManualInstallHint();
+      return;
+    }
+
+    this.isPrompting = true;
+    this.clearTimers();
     this.deferredPrompt = null;
     window.__lotusDeferredPrompt = null;
+
+    let promptResult;
     try {
-      await promptEvent.prompt();
-      await promptEvent.userChoice;
-    } catch {}
+      promptResult = promptEvent.prompt();
+    } catch {
+      this.isPrompting = false;
+      this.dismissBanner();
+      this.showManualInstallHint();
+      return;
+    }
+
+    if (this.bannerEl) {
+      const ctaBtn = this.bannerEl.querySelector(".pwa-install-cta");
+      if (ctaBtn) {
+        ctaBtn.disabled = true;
+      }
+    }
+
+    Promise.resolve(promptResult)
+      .then((directChoice) => {
+        if (directChoice && typeof directChoice.outcome === "string") {
+          return directChoice;
+        }
+        return promptEvent.userChoice;
+      })
+      .then((choice) => {
+        this.isPrompting = false;
+        this.dismissBanner(true);
+        if (!choice || !choice.outcome) {
+          this.showManualInstallHint();
+        }
+      })
+      .catch(() => {
+        this.isPrompting = false;
+        this.dismissBanner();
+        this.showManualInstallHint();
+      });
   }
 }

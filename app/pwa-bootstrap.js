@@ -2,6 +2,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
+window.__lotusPwaBootstrapReady = true;
 window.__lotusDeferredPrompt = null;
 window.__lotusAppInstalled = false;
 

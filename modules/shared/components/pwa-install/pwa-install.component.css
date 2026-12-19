@@ -18,8 +18,15 @@
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), 0 0 28px rgba(236, 72, 153, 0.18);
   opacity: 0;
   pointer-events: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
   transform: translate3d(0, -14px, 0) scale(0.96);
   transition: opacity 240ms ease, transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pwa-install-banner.is-actionable {
+  cursor: pointer;
 }
 
 .pwa-install-banner.show {
@@ -30,6 +37,7 @@
 
 .pwa-install-icon-box {
   position: relative;
+  z-index: 1;
   width: 48px;
   height: 48px;
   border-radius: 14px;
@@ -60,6 +68,8 @@
 }
 
 .pwa-install-text {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -83,6 +93,8 @@
 }
 
 .pwa-install-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -101,8 +113,14 @@
   font-weight: 700;
   letter-spacing: -0.01em;
   cursor: pointer;
+  touch-action: manipulation;
   box-shadow: 0 6px 20px rgba(236, 72, 153, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.38);
   transition: transform var(--transition-spring-fast), background-color var(--transition-fast);
+}
+
+.pwa-install-cta:disabled {
+  opacity: 0.72;
+  cursor: default;
 }
 
 .pwa-install-cta::before {
@@ -146,9 +164,17 @@
   }
 }
 
-.pwa-install-cta:hover {
-  background: linear-gradient(180deg, #f656a5 0%, #ec4899 100%);
-  transform: scale(1.05);
+@media (hover: hover) and (pointer: fine) {
+  .pwa-install-cta:hover {
+    background: linear-gradient(180deg, #f656a5 0%, #ec4899 100%);
+    transform: scale(1.05);
+  }
+
+  .pwa-install-close:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    transform: scale(1.06);
+  }
 }
 
 .pwa-install-cta:active {
@@ -168,14 +194,9 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  touch-action: manipulation;
   flex-shrink: 0;
   transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-spring-fast);
-}
-
-.pwa-install-close:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  transform: scale(1.06);
 }
 
 .pwa-install-close:active {
@@ -193,6 +214,10 @@
     padding: 9px 11px 9px 10px;
     gap: 10px;
     transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+
+  .pwa-install-banner.show {
+    transform: translate3d(0, 0, 0) scale(1);
   }
 
   .pwa-install-icon-box {
@@ -228,14 +253,15 @@
   }
 
   .pwa-install-cta {
-    padding: 7px 14px;
-    font-size: 0.78rem;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 0.82rem;
   }
 
   .pwa-install-close {
-    width: 28px;
-    height: 28px;
-    font-size: 0.96rem;
+    width: 34px;
+    height: 34px;
+    font-size: 1rem;
   }
 }
 

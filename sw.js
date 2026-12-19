@@ -1,7 +1,6 @@
-const CACHE_NAME = "lotus-shell-v2";
+const CACHE_NAME = "lotus-shell-v3";
 const SHELL_ASSETS = [
   "./",
-  "./site.webmanifest",
   "./docs/assets/lotus-logo.png",
   "./docs/assets/favicon-192x192.png",
   "./docs/assets/favicon-512x512.png"
