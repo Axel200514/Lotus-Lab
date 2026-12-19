@@ -17,13 +17,13 @@
   <meta property="og:title" content="Lotus | Discover &amp; Collect Visual Art">
   <meta property="og:description" content="Discover, explore, and collect visual art, anime illustrations, and trending game franchises with Lotus.">
   <meta property="og:site_name" content="Lotus">
-  <meta property="og:image" content="https://lotus-lab.pages.dev/docs/assets/pc-home.png">
-  <meta property="og:image:alt" content="Lotus visual art discovery feed preview">
+  <meta property="og:image" content="https://lotus-lab.pages.dev/docs/assets/banner-github.png">
+  <meta property="og:image:alt" content="Lotus visual art discovery banner">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Lotus | Discover &amp; Collect Visual Art">
   <meta name="twitter:description" content="Discover, explore, and collect visual art, anime illustrations, and trending game franchises with Lotus.">
-  <meta name="twitter:image" content="https://lotus-lab.pages.dev/docs/assets/pc-home.png">
+  <meta name="twitter:image" content="https://lotus-lab.pages.dev/docs/assets/banner-github.png">
 
   <script type="application/ld+json">
   {
@@ -39,7 +39,7 @@
         "@type": "WebApplication",
         "name": "Lotus",
         "url": "https://lotus-lab.pages.dev/",
-        "image": "https://lotus-lab.pages.dev/docs/assets/pc-home.png",
+        "image": "https://lotus-lab.pages.dev/docs/assets/banner-github.png",
         "description": "High-performance visual art discovery client for exploring trending anime and gaming illustrations.",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "All",
@@ -75,7 +75,7 @@
   <link rel="stylesheet" href="./styles/layout.css?v=6.5">
   <link rel="stylesheet" href="./styles/utilities.css?v=6.5">
   <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.5">
-  <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.5">
+  <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.6">
   <link rel="stylesheet" href="./modules/shared/components/modal/modal.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/pins/components/pin-card/pin-card.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/explore/components/explore-main/explore-main.component.css?v=6.5">
@@ -83,18 +83,17 @@
   <link rel="stylesheet" href="./modules/search/components/tag-filter/tag-filter.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/saved/components/saved-list/saved-list.component.css?v=6.5">
 
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ec4899'%3E%3Cpath d='M12 2C12 2 8 8 8 13C8 15.2091 9.79086 17 12 17C14.2091 17 16 15.2091 16 13C16 8 12 2 12 2Z'/%3E%3Cpath d='M7.5 13C5.567 13 4 14.567 4 16.5C4 18.433 7.5 21 7.5 21C7.5 21 11 18.433 11 16.5C11 14.567 9.433 13 7.5 13Z' fill-opacity='0.8'/%3E%3Cpath d='M16.5 13C14.567 13 13 14.567 13 16.5C13 18.433 16.5 21 16.5 21C16.5 21 20 18.433 20 16.5C20 14.567 18.433 13 16.5 13Z' fill-opacity='0.8'/%3E%3C/svg%3E">
+  <link rel="icon" href="./docs/assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="48x48" href="./docs/assets/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./docs/assets/favicon-192x192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./docs/assets/apple-touch-icon.png">
 </head>
 <body>
   <div class="app-container">
     <header class="header">
       <a class="brand-wrapper" href="./" id="brand-link">
         <div class="brand-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 2C12 2 8 8 8 13C8 15.2091 9.79086 17 12 17C14.2091 17 16 15.2091 16 13C16 8 12 2 12 2Z"/>
-            <path d="M7.5 13C5.567 13 4 14.567 4 16.5C4 18.433 7.5 21 7.5 21C7.5 21 11 18.433 11 16.5C11 14.567 9.433 13 7.5 13Z" opacity="0.85"/>
-            <path d="M16.5 13C14.567 13 13 14.567 13 16.5C13 18.433 16.5 21 16.5 21C16.5 21 20 18.433 20 16.5C20 14.567 18.433 13 16.5 13Z" opacity="0.85"/>
-          </svg>
+          <img class="brand-icon-img" src="./docs/assets/lotus-logo.png" alt="Lotus logo" width="38" height="28" decoding="async">
         </div>
         <span class="brand-name">Lotus</span>
       </a>
@@ -137,7 +136,7 @@
         </button>
       </div>
 
-      <a class="header-info-btn" href="./legal" title="Legal, Privacy &amp; DMCA Transparency Center" aria-label="Legal Center">
+      <a class="header-info-btn" href="./legal.html" title="Legal, Privacy &amp; DMCA Transparency Center" aria-label="Legal Center">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -170,7 +169,7 @@
           <p>
             Enable JavaScript to browse the live masonry feed, filter trending franchises (Genshin Impact, Honkai: Star Rail, Touhou, Blue Archive, Vocaloid, Pokemon, Zelda, Elden Ring), and save pins locally.
           </p>
-          <p><a href="./legal">Read Legal, Privacy &amp; Attribution Notice</a></p>
+          <p><a href="./legal.html">Read Legal, Privacy &amp; Attribution Notice</a></p>
         </section>
       </noscript>
 

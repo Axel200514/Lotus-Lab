@@ -1,3 +1,5 @@
+![Lotus Banner](docs/assets/banner-hero.png)
+
 # Lotus
 
 Lotus is a modern, high-performance visual art discovery client inspired by Pinterest. It enables users to explore trending anime and video game franchises, search community tags with edge-accelerated alias resolution, filter artwork, save favorite pins locally, and view creator attribution.
