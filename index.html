@@ -81,6 +81,7 @@
   <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.19">
   <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.6">
   <link rel="stylesheet" href="./modules/shared/components/modal/modal.component.css?v=6.10">
+  <link rel="stylesheet" href="./modules/shared/components/pwa-install/pwa-install.component.css?v=6.19">
   <link rel="stylesheet" href="./modules/pins/components/pin-card/pin-card.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/explore/components/explore-main/explore-main.component.css?v=6.5">
   <link rel="stylesheet" href="./modules/search/components/search-bar/search-bar.component.css?v=6.5">
@@ -441,6 +442,22 @@
     </div>
     <h2 class="empty-title"></h2>
     <p class="empty-desc"></p>
+  </template>
+
+  <template id="pwa-install-banner-template">
+    <aside class="pwa-install-banner lotus-orbit-border" role="dialog" aria-label="Install Lotus">
+      <div class="pwa-install-icon-box" aria-hidden="true">
+        <img class="pwa-install-icon-img" src="./docs/assets/lotus-logo.png" alt="" width="34" height="25" decoding="async">
+      </div>
+      <div class="pwa-install-text">
+        <strong class="pwa-install-title"></strong>
+        <span class="pwa-install-desc"></span>
+      </div>
+      <div class="pwa-install-actions">
+        <button type="button" class="pwa-install-cta">Install</button>
+        <button type="button" class="pwa-install-close" aria-label="Dismiss install prompt">×</button>
+      </div>
+    </aside>
   </template>
 
   <script type="module" src="./app/app.js?v=6.5"></script>
