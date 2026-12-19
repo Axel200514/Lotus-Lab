@@ -3,6 +3,7 @@ import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.5";
 import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.5";
 import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.10";
 import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.19";
+import { PwaInstallComponent } from "../modules/shared/components/pwa-install/pwa-install.component.js?v=6.19";
 import { PinService } from "../modules/pins/services/pin.service.js?v=6.5";
 import { SavedService } from "../modules/saved/services/saved.service.js?v=6.5";
 import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.10";
@@ -110,6 +111,7 @@ class LotusApp {
     }
 
     this.loader = new LoaderComponent();
+    this.pwaInstall = new PwaInstallComponent();
 
     this.modal = new ModalComponent(
       (tag) => this.handleTagSelection(tag),
