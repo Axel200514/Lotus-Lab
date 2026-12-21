@@ -3,6 +3,7 @@ const RECENT_SEARCHES_KEY = "lotus_recent_searches";
 const VIEWED_PINS_KEY = "lotus_viewed_pins_history";
 export const IDEAS_CACHE_KEY = "lotus_ideas_cache_v33";
 const FEED_SEEN_KEY = "lotus_feed_seen_ids";
+const RELATED_SEEN_KEY = "lotus_related_seen_ids";
 
 export const ATTR_REGEX = /(?:^|_)(hair|eyes|skin|clothes|dress|skirt|shirt|pants|shoes|gloves|uniform|wings|tail|ears|body|upper_body|lower_body|full_body|cowboy_shot|portrait|solo|looking|smile|blush|standing|sitting|holding|background|monochrome|highres|absurdres|watermark|commentary|signature|text|scenery)(?:_|$)/i;
 export const NON_CHARACTER_SUFFIX_REGEX = /\((?:mtf|ftm|style|cosplay|medium|concept|clothing|artist|parody|meme|object|anatomy|organ|symbol|pose|view|scenery|room)\)$/i;
@@ -267,27 +268,43 @@ export class StorageUtils {
     } catch {}
   }
 
-  static getFeedSeenIds() {
+  static readIdSet(key) {
     try {
-      const raw = localStorage.getItem(FEED_SEEN_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      return new Set(Array.isArray(list) ? list : []);
+      const list = JSON.parse(localStorage.getItem(key) || "[]");
+      return new Set(Array.isArray(list) ? list.map(String).filter(Boolean) : []);
     } catch {
       return new Set();
     }
   }
 
-  static addFeedSeenIds(ids) {
+  static appendIdSet(key, ids, limit) {
     if (!Array.isArray(ids) || ids.length === 0) return;
     try {
-      const current = this.getFeedSeenIds();
-      ids.forEach((id) => {
-        if (id) current.add(String(id));
-      });
-      const arr = Array.from(current);
-      const capped = arr.slice(-500);
-      localStorage.setItem(FEED_SEEN_KEY, JSON.stringify(capped));
+      const current = this.readIdSet(key);
+      for (const id of ids) {
+        if (!id) continue;
+        const val = String(id);
+        current.delete(val);
+        current.add(val);
+      }
+      localStorage.setItem(key, JSON.stringify(Array.from(current).slice(-limit)));
     } catch {}
+  }
+
+  static getFeedSeenIds() {
+    return this.readIdSet(FEED_SEEN_KEY);
+  }
+
+  static addFeedSeenIds(ids) {
+    this.appendIdSet(FEED_SEEN_KEY, ids, 500);
+  }
+
+  static getRelatedSeenIds() {
+    return this.readIdSet(RELATED_SEEN_KEY);
+  }
+
+  static addRelatedSeenIds(ids) {
+    this.appendIdSet(RELATED_SEEN_KEY, ids, 120);
   }
 
   static getUserTasteTags() {
