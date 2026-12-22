@@ -1,11 +1,12 @@
 import { API_CONFIG } from "../../../app/app.config.js?v=6.5";
-import { HttpService } from "../../core/services/http.service.js?v=6.5";
-import { NetworkService } from "../../core/services/network.service.js?v=6.5";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.5";
-import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.5";
+import { HttpService } from "../../core/services/http.service.js?v=6.33";
+import { NetworkService } from "../../core/services/network.service.js?v=6.33";
+import { PinModel } from "../../shared/models/pin.model.js?v=6.33";
+import { StorageUtils, isCharacterTag, isArtworkDuplicate } from "../../shared/utils/storage.utils.js?v=6.24";
 
 const MAX_CACHE_ENTRIES = 100;
 const MAX_EXHAUSTED_TAG_ENTRIES = 200;
+const MAX_RELATED_SEEN_ENTRIES = 120;
 const SPANISH_WORDS_REGEX = /\b(?:paisaje|bosque|espada|gato|perro|chica|chico|mujer|hombre|noche|cielo|playa|flores|fuego|agua|hielo|nieve|oscuridad|estrella|ciudad|castillo|escuela|vestido|cabello|alas|demonio|bruja|caballero|guerrero|princesa|armadura|fondo|pantalla|dibujo|retrato|atardecer|montana|espacio|guitarra|sombrero)\b/i;
 
 export class PinService {
@@ -16,6 +17,10 @@ export class PinService {
     this.exhaustedTagPages = new Map();
     this.sessionSeenIds = new Set();
     this.sessionSeenArtworks = new Set();
+    this.relatedSeenIds = new Set();
+    this.relatedSeenArtworks = new Set();
+    this.relatedTagCursors = new Map();
+    this.pinRelatedTagStarts = new Map();
     this.resetSession();
   }
 
@@ -47,12 +52,66 @@ export class PinService {
     this.sessionSeenIds = StorageUtils.getFeedSeenIds();
     this.sessionSeenArtworks = new Set();
     this.sessionRecentFeedPins = [];
+    this.relatedSeenIds = StorageUtils.getRelatedSeenIds();
+    this.relatedSeenArtworks = new Set();
+    this.relatedTagCursors.clear();
+    this.pinRelatedTagStarts.clear();
     if (this.cache) {
       this.cache.clear();
     }
     if (this.exhaustedTagPages) {
       this.exhaustedTagPages.clear();
     }
+  }
+
+  resetActivePinRelatedSessions() {
+    this.pinRelatedTagStarts.clear();
+    for (const key of Array.from(this.cache.keys())) {
+      if (key.startsWith("rel_")) this.cache.delete(key);
+    }
+  }
+
+  resolveTagPage(pinId, cleanTag, modalPage, bind = false) {
+    if (!pinId || !cleanTag) return modalPage;
+    let pinMap = this.pinRelatedTagStarts.get(pinId);
+    const existing = pinMap?.get(cleanTag);
+    if (existing) return existing.startPage + Math.max(0, modalPage - existing.firstModalPage);
+    let cursor = this.relatedTagCursors.get(cleanTag) || 1;
+    const exhaustedMax = this.exhaustedTagPages.get(cleanTag);
+    if (exhaustedMax === 0) return modalPage;
+    if (typeof exhaustedMax === "number" && cursor > exhaustedMax) cursor = 1;
+    if (!bind) return cursor;
+    if (!pinMap) {
+      if (this.pinRelatedTagStarts.size >= 40) {
+        this.pinRelatedTagStarts.delete(this.pinRelatedTagStarts.keys().next().value);
+      }
+      pinMap = new Map();
+      this.pinRelatedTagStarts.set(pinId, pinMap);
+    }
+    pinMap.set(cleanTag, { startPage: cursor, firstModalPage: modalPage });
+    return cursor;
+  }
+
+  recordRelatedSeen(pins) {
+    const ids = [];
+    for (const item of pins) {
+      if (!item?.id) continue;
+      const idStr = String(item.id);
+      this.relatedSeenIds.delete(idStr);
+      this.relatedSeenIds.add(idStr);
+      ids.push(idStr);
+      if (item.artworkKey && !String(item.artworkKey).startsWith("sb_")) {
+        this.relatedSeenArtworks.delete(item.artworkKey);
+        this.relatedSeenArtworks.add(item.artworkKey);
+      }
+    }
+    if (this.relatedSeenIds.size > MAX_RELATED_SEEN_ENTRIES) {
+      this.relatedSeenIds = new Set(Array.from(this.relatedSeenIds).slice(-MAX_RELATED_SEEN_ENTRIES));
+    }
+    if (this.relatedSeenArtworks.size > MAX_RELATED_SEEN_ENTRIES) {
+      this.relatedSeenArtworks = new Set(Array.from(this.relatedSeenArtworks).slice(-MAX_RELATED_SEEN_ENTRIES));
+    }
+    if (ids.length > 0) StorageUtils.addRelatedSeenIds(ids);
   }
 
   clearTopicCache(topic) {
@@ -408,10 +467,10 @@ export class PinService {
     const pushBuffer = (item) => {
       if (!item || !item.id || this.feedBuffer.length >= maxBufferSize) return;
       const artKey = item.artworkKey || item.id;
-      const exists = this.feedBuffer.some((b) => b.id === item.id || (b.artworkKey || b.id) === artKey || isArtworkDuplicate(b, item));
-      if (!exists) {
-        this.feedBuffer.push(item);
+      if (this.feedBuffer.some((b) => b.id === item.id || (b.artworkKey || b.id) === artKey || isArtworkDuplicate(b, item))) {
+        return;
       }
+      this.feedBuffer.push(item);
     };
 
     const collectItems = (items, allowSeen = false) => {
@@ -916,19 +975,39 @@ export class PinService {
       collectedArtworks.add(pin.artworkKey);
     }
 
-    const appendUniquePins = (rawItems) => {
+    const softSeenPool = [];
+    const softSeenIds = new Set();
+
+    const appendUniquePins = (rawItems, cleanTag = "", targetPage = page) => {
       if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+      let unseenLeft = 0;
       for (const rawItem of rawItems) {
-        if (results.length >= limit) break;
         const item = rawItem instanceof PinModel ? rawItem : PinModel.fromSafebooru(rawItem);
         const artKey = item.artworkKey || item.id;
-        if (item.id !== pin.id && !collectedIds.has(item.id) && !collectedArtworks.has(artKey)) {
-          if (isArtworkDuplicate(pin, item) || results.some((r) => isArtworkDuplicate(r, item))) {
-            continue;
+        if (item.id === pin.id || collectedIds.has(item.id) || collectedArtworks.has(artKey)) continue;
+        if (isArtworkDuplicate(pin, item) || results.some((r) => isArtworkDuplicate(r, item))) continue;
+        const isSeen = this.relatedSeenIds.has(String(item.id)) || (!String(artKey).startsWith("sb_") && this.relatedSeenArtworks.has(artKey));
+        if (!isSeen) {
+          if (results.length < limit) {
+            collectedIds.add(item.id);
+            collectedArtworks.add(artKey);
+            results.push(item);
+          } else {
+            unseenLeft += 1;
           }
-          collectedIds.add(item.id);
-          collectedArtworks.add(artKey);
-          results.push(item);
+        } else if (!softSeenIds.has(item.id) && !softSeenPool.some((s) => isArtworkDuplicate(s, item))) {
+          softSeenIds.add(item.id);
+          softSeenPool.push(item);
+        }
+      }
+      if (cleanTag && unseenLeft < Math.min(4, limit)) {
+        const exhaustedMax = this.exhaustedTagPages.get(cleanTag);
+        if (exhaustedMax !== 0) {
+          const nextPage = typeof exhaustedMax === "number" && targetPage + 1 > exhaustedMax ? 1 : targetPage + 1;
+          if (this.relatedTagCursors.size >= 100 && !this.relatedTagCursors.has(cleanTag)) {
+            this.relatedTagCursors.delete(this.relatedTagCursors.keys().next().value);
+          }
+          this.relatedTagCursors.set(cleanTag, nextPage);
         }
       }
     };
@@ -936,17 +1015,21 @@ export class PinService {
     const triedTags = new Set();
     let hadTransientError = false;
 
-    const fetchTag = async (tag) => {
+    const fetchTag = async (tag, overridePage = null) => {
       if (signal && signal.aborted) return [];
       const clean = (tag || "").replace(/[*]+/g, "").trim();
-      if (!clean || triedTags.has(clean)) return [];
+      if (!clean) return [];
+      const targetPage = overridePage !== null ? overridePage : this.resolveTagPage(pin.id, clean, page, true);
+      const triedKey = `${clean}::${targetPage}`;
+      if (triedTags.has(triedKey)) return [];
       const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
-      if (typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage) {
+      if (typeof exhaustedMaxPage === "number" && targetPage > exhaustedMaxPage) {
         return [];
       }
+      triedTags.add(triedKey);
       triedTags.add(clean);
       const fetchAmount = Math.max(18, limit * 3);
-      const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(clean)}&page=${page}&limit=${fetchAmount}`;
+      const url = `${API_CONFIG.safebooruProxyEndpoint}?tags=${encodeURIComponent(clean)}&page=${targetPage}&limit=${fetchAmount}`;
       const relatedTimeoutMs = NetworkService.getAdaptiveConfig().relatedTimeoutMs;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (signal && signal.aborted) return [];
@@ -957,7 +1040,7 @@ export class PinService {
             const safeText = (text || "").trim();
             if (!safeText) {
               if (!signal || !signal.aborted) {
-                this.markTagExhausted(clean, Math.max(0, page - 1));
+                this.markTagExhausted(clean, Math.max(0, targetPage - 1));
               }
               return [];
             }
@@ -965,9 +1048,9 @@ export class PinService {
               const data = JSON.parse(safeText);
               const list = Array.isArray(data) ? data : [];
               if (list.length === 0 && (!signal || !signal.aborted)) {
-                this.markTagExhausted(clean, Math.max(0, page - 1));
+                this.markTagExhausted(clean, Math.max(0, targetPage - 1));
               } else if (list.length <= Math.floor(fetchAmount * 0.5) && (!signal || !signal.aborted)) {
-                this.markTagExhausted(clean, page);
+                this.markTagExhausted(clean, targetPage);
               }
               return list;
             }
@@ -987,7 +1070,7 @@ export class PinService {
             return [];
           }
           if (res.status === 404 && (!signal || !signal.aborted)) {
-            this.markTagExhausted(clean, Math.max(0, page - 1));
+            this.markTagExhausted(clean, Math.max(0, targetPage - 1));
           }
           return [];
         } catch {
@@ -1028,12 +1111,27 @@ export class PinService {
       const clean = tag.replace(/[*]+/g, "").trim();
       if (!clean) return false;
       const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
-      return !(typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage);
+      const peekPage = this.resolveTagPage(pin.id, clean, page, false);
+      return !(typeof exhaustedMaxPage === "number" && peekPage > exhaustedMaxPage);
     });
 
+    const fetchAndAppend = async (tag, overridePage = null) => {
+      const clean = (tag || "").replace(/[*]+/g, "").trim();
+      const targetPage = overridePage !== null ? overridePage : this.resolveTagPage(pin.id, clean, page, true);
+      const batch = await fetchTag(clean, targetPage);
+      appendUniquePins(batch, clean, targetPage);
+      return { clean, targetPage };
+    };
+
     if (activeQueryTags.length > 0 && (!signal || !signal.aborted)) {
-      const firstBatch = await fetchTag(activeQueryTags[0]);
-      appendUniquePins(firstBatch);
+      const first = await fetchAndAppend(activeQueryTags[0]);
+      const exhaustedMax = this.exhaustedTagPages.get(first.clean);
+      const isExhausted = typeof exhaustedMax === "number" && first.targetPage >= exhaustedMax;
+      if (results.length === 0 && softSeenPool.length > 0 && first.clean && !isExhausted && !NetworkService.isSlowNetwork() && (!signal || !signal.aborted)) {
+        await fetchAndAppend(first.clean, first.targetPage + 1);
+        const startEntry = this.pinRelatedTagStarts.get(pin.id)?.get(first.clean);
+        if (startEntry) startEntry.startPage += 1;
+      }
     }
 
     if (results.length < limit && activeQueryTags.length > 1 && (!signal || !signal.aborted)) {
@@ -1041,8 +1139,7 @@ export class PinService {
       const secondaryTags = activeQueryTags.slice(1, maxSecondary);
       for (const tag of secondaryTags) {
         if (results.length >= limit || (signal && signal.aborted)) break;
-        const batch = await fetchTag(tag);
-        appendUniquePins(batch);
+        await fetchAndAppend(tag);
       }
     }
 
@@ -1050,8 +1147,7 @@ export class PinService {
       if (anchors.primaryCharacter) {
         const cleanChar = anchors.primaryCharacter.replace(/[*]+/g, "").trim();
         if (cleanChar && !triedTags.has(cleanChar)) {
-          const fallbackData = await fetchTag(cleanChar);
-          appendUniquePins(fallbackData);
+          await fetchAndAppend(cleanChar);
         }
       }
       if (results.length === 0 && anchors.allAnchors.length > 0) {
@@ -1060,27 +1156,55 @@ export class PinService {
           const clean = (rawAnchor || "").replace(/[*]+/g, "").trim();
           if (!clean || triedTags.has(clean) || fallbackAnchors.includes(clean)) continue;
           const exhaustedMaxPage = this.exhaustedTagPages.get(clean);
-          if (typeof exhaustedMaxPage === "number" && page > exhaustedMaxPage) continue;
+          const peekPage = this.resolveTagPage(pin.id, clean, page, false);
+          if (typeof exhaustedMaxPage === "number" && peekPage > exhaustedMaxPage) continue;
           fallbackAnchors.push(clean);
           if (fallbackAnchors.length >= 2) break;
         }
         if (fallbackAnchors.length > 0) {
           for (const tag of fallbackAnchors) {
             if (results.length >= limit || (signal && signal.aborted)) break;
-            const batch = await fetchTag(tag);
-            appendUniquePins(batch);
+            await fetchAndAppend(tag);
           }
         }
       }
-      if (results.length === 0 && !hadTransientError) {
-        const fallbackLimit = Math.max(18, limit * 2);
-        const feedData = await this.executeSafebooruFetch("", page, fallbackLimit, 1, signal);
-        appendUniquePins(feedData);
+    }
+
+    const fillFromSoftSeen = (allowRecent) => {
+      if (softSeenPool.length === 0 || results.length >= limit) return;
+      const seenOrder = Array.from(this.relatedSeenIds);
+      const rankOf = (it) => {
+        const idx = seenOrder.indexOf(String(it.id));
+        return idx >= 0 ? idx : seenOrder.length;
+      };
+      const recentCutoff = Math.max(0, seenOrder.length - Math.max(limit, 8));
+      for (const item of [...softSeenPool].sort((a, b) => rankOf(a) - rankOf(b))) {
+        if (results.length >= limit) break;
+        if (!allowRecent && rankOf(item) >= recentCutoff) continue;
+        const artKey = item.artworkKey || item.id;
+        if (!collectedIds.has(item.id) && !collectedArtworks.has(artKey) && !isArtworkDuplicate(pin, item) && !results.some((r) => isArtworkDuplicate(r, item))) {
+          collectedIds.add(item.id);
+          collectedArtworks.add(artKey);
+          results.push(item);
+        }
       }
+    };
+
+    if (results.length < Math.min(limit, 4) && softSeenPool.length > 0 && (!signal || !signal.aborted)) {
+      fillFromSoftSeen(false);
+      if (results.length < Math.min(limit, 4)) fillFromSoftSeen(true);
+    }
+
+    if (results.length === 0 && !hadTransientError && (!signal || !signal.aborted)) {
+      const fallbackLimit = Math.max(18, limit * 2);
+      const feedData = await this.executeSafebooruFetch("", page, fallbackLimit, 1, signal);
+      appendUniquePins(feedData);
+      if (results.length === 0) fillFromSoftSeen(true);
     }
 
     if (results.length > 0) {
       this.setCache(cacheKey, results);
+      this.recordRelatedSeen(results);
     } else if (hadTransientError && (!signal || !signal.aborted)) {
       Object.defineProperty(results, "transientError", { value: true, enumerable: false });
     }
