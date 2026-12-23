@@ -87,6 +87,7 @@
 }
 
 .board-collage {
+  position: relative;
   display: grid;
   grid-template-columns: 2fr 1fr;
   gap: 4px;
