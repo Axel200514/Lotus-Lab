@@ -1,8 +1,8 @@
 import { showToast, copyToClipboard } from "../../utils/ui.utils.js?v=6.10";
-import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.5";
+import { StorageUtils, isArtworkDuplicate } from "../../utils/storage.utils.js?v=6.24";
 import { API_CONFIG } from "../../../../app/app.config.js?v=6.5";
-import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.5";
-import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage } from "../../utils/image-upgrade-queue.utils.js?v=6.5";
+import { NetworkService, deriveSafebooruThumbnailUrl } from "../../../core/services/network.service.js?v=6.33";
+import { ImageBaseQueue, ImageUpgradeQueue, canAutoUpgradeImage, canDirectLoadGridImage, ensureGifBadge, isAnimatedGifUrl, isGifPin, settleWithTimeout } from "../../utils/image-upgrade-queue.utils.js?v=6.35";
 
 export class ModalComponent {
   constructor(onTagClick, onToggleSave, fetchRelatedPins, options = {}) {
@@ -10,6 +10,7 @@ export class ModalComponent {
     this.onToggleSave = onToggleSave;
     this.fetchRelatedPins = fetchRelatedPins;
     this.getFallbackHash = typeof options.getFallbackHash === "function" ? options.getFallbackHash : null;
+    this.onOpen = typeof options.onOpen === "function" ? options.onOpen : null;
     this.onClose = typeof options.onClose === "function" ? options.onClose : null;
     this.activePin = null;
     this.isOpen = false;
@@ -18,6 +19,7 @@ export class ModalComponent {
     this.renderedRelatedIds = new Set();
     this.renderedRelatedHashes = new Set();
     this.spinnerSafetyTimer = null;
+    this.sampleWatchdogTimer = null;
     this.relatedCache = new Map();
     this.pinStack = [];
     this.pinHistoryEntries = [];
@@ -253,6 +255,10 @@ export class ModalComponent {
     if (this.spinnerSafetyTimer) {
       clearTimeout(this.spinnerSafetyTimer);
       this.spinnerSafetyTimer = null;
+    }
+    if (this.sampleWatchdogTimer) {
+      clearTimeout(this.sampleWatchdogTimer);
+      this.sampleWatchdogTimer = null;
     }
     this.disconnectRelatedObservers();
     if (this.sentinelObserver) {
@@ -632,6 +638,9 @@ export class ModalComponent {
       this.isOpen = true;
       document.body.classList.add("modal-open");
       this.backdrop.classList.add("open");
+      if (typeof this.onOpen === "function") {
+        this.onOpen();
+      }
     }
 
     this.renderPin(pin, isSaved, null);
@@ -652,6 +661,10 @@ export class ModalComponent {
 
     if (this.spinnerSafetyTimer) {
       clearTimeout(this.spinnerSafetyTimer);
+    }
+    if (this.sampleWatchdogTimer) {
+      clearTimeout(this.sampleWatchdogTimer);
+      this.sampleWatchdogTimer = null;
     }
     this.spinnerSafetyTimer = setTimeout(() => {
       if (this.imgSpinner) {
@@ -692,7 +705,7 @@ export class ModalComponent {
         }
       };
       if (sourceImg && typeof sourceImg.decode === "function") {
-        sourceImg.decode().then(apply, apply);
+        settleWithTimeout(sourceImg.decode(), apply, 300);
       } else {
         apply();
       }
@@ -716,7 +729,17 @@ export class ModalComponent {
       const sampleImg = existingSampleImg || new Image();
       sampleImg.referrerPolicy = "no-referrer";
       const sampleStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+      let settled = false;
+      const clearSampleWatchdog = () => {
+        if (this.sampleWatchdogTimer) {
+          clearTimeout(this.sampleWatchdogTimer);
+          this.sampleWatchdogTimer = null;
+        }
+      };
       sampleImg.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearSampleWatchdog();
         if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
           return;
         }
@@ -727,6 +750,9 @@ export class ModalComponent {
         });
       };
       sampleImg.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearSampleWatchdog();
         if (!this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
           return;
         }
@@ -745,8 +771,25 @@ export class ModalComponent {
         }
         hideSpinner();
       };
+      clearSampleWatchdog();
+      this.sampleWatchdogTimer = setTimeout(() => {
+        this.sampleWatchdogTimer = null;
+        if (settled || !this.isOpen || !this.activePin || this.activePin.id !== pin.id || this.modalRenderSeq !== renderSeq) {
+          return;
+        }
+        if (sampleImg.complete && sampleImg.naturalWidth > 0) {
+          sampleImg.onload();
+          return;
+        }
+        sampleImg.onerror();
+      }, 12000);
+      if (this.sampleWatchdogTimer && typeof this.sampleWatchdogTimer.unref === "function") {
+        this.sampleWatchdogTimer.unref();
+      }
       if (!existingSampleImg) {
         sampleImg.src = sampleCandidate;
+      } else if (sampleImg.complete && sampleImg.naturalWidth > 0) {
+        sampleImg.onload();
       }
     };
 
@@ -1064,14 +1107,24 @@ export class ModalComponent {
       const thumbSrc = relPin.thumbnailUrl
         || deriveSafebooruThumbnailUrl(sampleSrc || relPin.fullUrl)
         || sampleSrc;
+      const isRelatedGif = isGifPin(relPin, sampleSrc);
+      const relatedStaticThumbs = isRelatedGif
+        ? [...new Set([thumbSrc, relPin.previewUrl].filter((u) => u && !isAnimatedGifUrl(u)))]
+        : [];
+      if (isRelatedGif && card) {
+        ensureGifBadge(card);
+      }
       const shouldDirectLoad = canDirectLoadGridImage(sampleSrc, relPin);
       const fallbackSources = [...new Set(
-        shouldDirectLoad
-          ? [sampleSrc, config.allowOriginalGridUpgrade ? relPin.fullUrl : "", thumbSrc].filter(Boolean)
-          : [thumbSrc, sampleSrc].filter(Boolean)
+        isRelatedGif && relatedStaticThumbs.length > 0
+          ? relatedStaticThumbs
+          : (shouldDirectLoad
+            ? [sampleSrc, config.allowOriginalGridUpgrade ? relPin.fullUrl : "", thumbSrc].filter(Boolean)
+            : [thumbSrc, sampleSrc, config.allowOriginalGridUpgrade ? relPin.fullUrl : ""].filter(Boolean))
       )];
+      if (fallbackSources.length === 0 && relPin.fullUrl) fallbackSources.push(relPin.fullUrl);
       const initialSrc = fallbackSources[0] || "";
-      const hasDistinctSample = Boolean(sampleSrc && initialSrc && sampleSrc !== initialSrc);
+      const hasDistinctSample = Boolean(!isRelatedGif && sampleSrc && initialSrc && sampleSrc !== initialSrc);
 
       let baseLoadStartedAt = 0;
       let baseLoadStarted = false;
@@ -1087,7 +1140,9 @@ export class ModalComponent {
       let isQueued = false;
       let isUpgrading = false;
       let isUpgraded = false;
+      let stallRetried = false;
       let cardRetryTimer = null;
+      let cardLoadTimer = null;
       let cardRetryBtn = null;
       let observer = null;
       let tryUpgrade = null;
@@ -1160,6 +1215,8 @@ export class ModalComponent {
                 cardRetryTimer = null;
                 if (isRelatedAlive() && !isBaseLoaded) {
                   img.src = nextSrc;
+                  if (img.complete && img.naturalWidth > 0) onImageLoaded(true);
+                  else armLoadWatchdog();
                 } else {
                   doneBaseSlot();
                 }
@@ -1172,10 +1229,57 @@ export class ModalComponent {
               img.src = nextSrc;
               if (img.complete && img.naturalWidth > 0) {
                 onImageLoaded(true);
+              } else {
+                armLoadWatchdog();
               }
             }
           }
         });
+      };
+
+      const addTimer = (fn, ms) => {
+        const t = setTimeout(() => {
+          this.relatedRetryTimers.delete(t);
+          fn();
+        }, ms);
+        if (t && typeof t.unref === "function") t.unref();
+        this.relatedRetryTimers.add(t);
+        return t;
+      };
+
+      const clearCardLoadTimer = () => {
+        if (!cardLoadTimer) return;
+        clearTimeout(cardLoadTimer);
+        this.relatedRetryTimers.delete(cardLoadTimer);
+        cardLoadTimer = null;
+      };
+
+      const armLoadWatchdog = () => {
+        if (!baseLoadStarted || isBaseLoaded || isUpgraded || img.loading === "lazy") return;
+        clearCardLoadTimer();
+        const timeoutMs = Math.max(10000, Math.min(18000, NetworkService.getAdaptiveConfig().relatedTimeoutMs || 12000));
+        cardLoadTimer = addTimer(() => {
+          cardLoadTimer = null;
+          if (!isRelatedAlive() || isBaseLoaded || isUpgraded) return;
+          if (img.complete && img.naturalWidth > 0) {
+            onImageLoaded(true);
+            return;
+          }
+          if (!stallRetried && sourceIdx + 1 >= fallbackSources.length && fallbackSources.length > 0) {
+            stallRetried = true;
+            img.loading = "eager";
+            img.removeAttribute("src");
+            cardRetryTimer = addTimer(() => {
+              cardRetryTimer = null;
+              if (!isRelatedAlive() || isBaseLoaded || isUpgraded) return;
+              img.src = fallbackSources[0];
+              if (img.complete && img.naturalWidth > 0) onImageLoaded(true);
+              else armLoadWatchdog();
+            }, 0);
+            return;
+          }
+          if (typeof img.onerror === "function") img.onerror();
+        }, timeoutMs);
       };
 
       img._promoteToEager = () => {
@@ -1183,14 +1287,20 @@ export class ModalComponent {
         if (!isBaseLoaded) {
           if (!baseLoadStarted) {
             startBaseLoad(true);
-          } else if (img.loading === "lazy") {
-            baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-            img.loading = "eager";
+          } else if (img.complete && img.naturalWidth > 0) {
+            onImageLoaded(true);
+          } else {
+            if (img.loading === "lazy") {
+              baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+              img.loading = "eager";
+            }
+            armLoadWatchdog();
           }
         }
       };
 
       const clearCardRetryTimer = () => {
+        clearCardLoadTimer();
         if (cardRetryTimer) {
           clearTimeout(cardRetryTimer);
           this.relatedRetryTimers.delete(cardRetryTimer);
@@ -1233,9 +1343,14 @@ export class ModalComponent {
                 if (!isBaseLoaded) {
                   if (!baseLoadStarted) {
                     startBaseLoad(false);
-                  } else if (img.loading === "lazy") {
-                    baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-                    img.loading = "eager";
+                  } else if (img.complete && img.naturalWidth > 0) {
+                    onImageLoaded(true);
+                  } else {
+                    if (img.loading === "lazy") {
+                      baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+                      img.loading = "eager";
+                    }
+                    if (!cardLoadTimer) armLoadWatchdog();
                   }
                 }
                 if (isBaseLoaded && (!hasDistinctSample || isUpgraded)) {
@@ -1269,6 +1384,7 @@ export class ModalComponent {
           doneBaseSlot();
           removeCardRetryBtn();
           sourceIdx = 0;
+          stallRetried = false;
           baseLoadStarted = false;
           isBaseQueued = false;
           isPromoted = true;
@@ -1387,7 +1503,7 @@ export class ModalComponent {
         } else if (!img.classList.contains("loaded")) {
           const reveal = () => img.classList.add("loaded");
           if (typeof img.decode === "function") {
-            img.decode().then(reveal, reveal);
+            settleWithTimeout(img.decode(), reveal, 300);
           } else {
             reveal();
           }
@@ -1406,12 +1522,15 @@ export class ModalComponent {
 
       img.onerror = () => {
         if (!baseLoadStarted || isUpgraded) return;
+        clearCardLoadTimer();
         sourceIdx += 1;
         if (sourceIdx < fallbackSources.length) {
           const nextSrc = fallbackSources[sourceIdx];
           img.loading = "eager";
           if (nextSrc && img.src !== nextSrc) {
             img.src = nextSrc;
+            if (img.complete && img.naturalWidth > 0) onImageLoaded(true);
+            else armLoadWatchdog();
             return;
           }
         }
@@ -1428,10 +1547,18 @@ export class ModalComponent {
       const hasIntersectionObserver = "IntersectionObserver" in window;
       if (!(config.isWideViewport || config.tier !== "fast")) {
         baseLoadStarted = true;
-        baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-        img.src = initialSrc;
-        if (img.complete && img.naturalWidth > 0) {
-          onImageLoaded(true);
+        if (!initialSrc) {
+          notifyCardSettled();
+          img.classList.add("loaded", "error");
+          showCardRetryBtn();
+        } else {
+          baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+          img.src = initialSrc;
+          if (img.complete && img.naturalWidth > 0) {
+            onImageLoaded(true);
+          } else if (isEagerRelated) {
+            armLoadWatchdog();
+          }
         }
       } else if (isEagerRelated || !hasIntersectionObserver) {
         startBaseLoad(true);
@@ -1749,7 +1876,7 @@ export class ModalComponent {
     }
   }
 
-  closeInternal() {
+  resetModalState(clearModalHistoryState = false) {
     if (this.forceCloseTimer) {
       clearTimeout(this.forceCloseTimer);
       this.forceCloseTimer = null;
@@ -1758,10 +1885,14 @@ export class ModalComponent {
     this.isForceClosing = false;
     this.pushedHistoryDepth = 0;
     this.openedFromDirectPin = false;
-    this.backdrop.classList.remove("open");
+    if (this.backdrop) this.backdrop.classList.remove("open");
     document.body.classList.remove("modal-open");
     this.activePin = null;
     this.modalRenderSeq += 1;
+    if (this.sampleWatchdogTimer) {
+      clearTimeout(this.sampleWatchdogTimer);
+      this.sampleWatchdogTimer = null;
+    }
     this.pinStack = [];
     this.pinHistoryEntries = [];
     this.currentHistoryIdx = -1;
@@ -1771,9 +1902,7 @@ export class ModalComponent {
     }
     this.relatedSeq = (this.relatedSeq || 0) + 1;
     this.isLoadingRelated = false;
-    if (this.relatedLoader) {
-      this.relatedLoader.classList.add("d-none");
-    }
+    if (this.relatedLoader) this.relatedLoader.classList.add("d-none");
     this.clearRelatedScrollTimer();
     this.disconnectRelatedObservers();
     this.resetRelatedBatchGate();
@@ -1787,14 +1916,16 @@ export class ModalComponent {
     this.relatedCache.clear();
     this.resetModalScroll();
 
-    if (window.location.hash.startsWith("#pin=")) {
+    if (window.location.hash.startsWith("#pin=") || (clearModalHistoryState && history.state?.modalOpen)) {
       const prev = this.resolveCleanReturnHash();
       const targetUrl = prev ? `${window.location.pathname}${window.location.search}${prev}` : (window.location.pathname + window.location.search);
       history.replaceState(null, document.title, targetUrl);
     }
-    if (typeof this.onClose === "function") {
-      this.onClose();
-    }
+    if (typeof this.onClose === "function") this.onClose();
+  }
+
+  closeInternal() {
+    this.resetModalState(false);
     if (typeof this.savedScrollY === "number") {
       const scrollY = this.savedScrollY;
       window.scrollTo({ top: scrollY, behavior: "instant" });
@@ -1805,52 +1936,6 @@ export class ModalComponent {
   }
 
   closeForNavigation() {
-    if (this.forceCloseTimer) {
-      clearTimeout(this.forceCloseTimer);
-      this.forceCloseTimer = null;
-    }
-    this.isOpen = false;
-    this.isForceClosing = false;
-    this.pushedHistoryDepth = 0;
-    this.openedFromDirectPin = false;
-    if (this.backdrop) {
-      this.backdrop.classList.remove("open");
-    }
-    document.body.classList.remove("modal-open");
-    this.activePin = null;
-    this.modalRenderSeq += 1;
-    this.pinStack = [];
-    this.pinHistoryEntries = [];
-    this.currentHistoryIdx = -1;
-    if (this.relatedAbortController) {
-      this.relatedAbortController.abort();
-      this.relatedAbortController = null;
-    }
-    this.relatedSeq = (this.relatedSeq || 0) + 1;
-    this.isLoadingRelated = false;
-    if (this.relatedLoader) {
-      this.relatedLoader.classList.add("d-none");
-    }
-    this.clearRelatedScrollTimer();
-    this.disconnectRelatedObservers();
-    this.resetRelatedBatchGate();
-    this.hideRelatedRetryBox();
-    this.pendingRelatedPrefetch = false;
-    this.deferredSentinelTrigger = false;
-    this.relatedErrorCooldownUntil = 0;
-    this.renderedRelatedPins = [];
-    this.renderedRelatedIds.clear();
-    this.renderedRelatedHashes.clear();
-    this.relatedCache.clear();
-    this.resetModalScroll();
-
-    if (window.location.hash.startsWith("#pin=") || (history.state && history.state.modalOpen)) {
-      const prev = this.resolveCleanReturnHash();
-      const targetUrl = prev ? `${window.location.pathname}${window.location.search}${prev}` : (window.location.pathname + window.location.search);
-      history.replaceState(null, document.title, targetUrl);
-    }
-    if (typeof this.onClose === "function") {
-      this.onClose();
-    }
+    this.resetModalState(true);
   }
 }
