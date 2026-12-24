@@ -1,7 +1,7 @@
 import { showToast, copyToClipboard } from "../../../shared/utils/ui.utils.js?v=6.10";
-import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.5";
-import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.5";
-import { NetworkService } from "../../../core/services/network.service.js?v=6.5";
+import { PinCardComponent } from "../pin-card/pin-card.component.js?v=6.35";
+import { StorageUtils } from "../../../shared/utils/storage.utils.js?v=6.24";
+import { NetworkService } from "../../../core/services/network.service.js?v=6.33";
 
 export class PinListComponent {
   constructor(container, template, savedService, callbacks = {}) {
@@ -46,10 +46,9 @@ export class PinListComponent {
   getOptimalColumnCount() {
     const width = window.innerWidth;
     if (width < 640) return 2;
-    if (width < 900) return 3;
-    if (width < 1200) return 4;
-    if (width < 1600) return 5;
-    return 6;
+    if (width < 1100) return 3;
+    if (width < 1500) return 4;
+    return 5;
   }
 
   initColumns() {
