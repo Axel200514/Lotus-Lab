@@ -161,6 +161,10 @@
   pointer-events: none;
 }
 
+#saved-view.selection-mode .pin-gif-badge {
+  opacity: 0;
+}
+
 #saved-view.selection-mode .pin-card:hover,
 #saved-view.selection-mode .pin-card:active {
   transform: none;
@@ -168,6 +172,10 @@
 
 #saved-view.selection-mode .pin-card .pin-media-wrapper {
   transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease;
+}
+
+#saved-view.selection-mode .pin-card.is-selected {
+  content-visibility: visible;
 }
 
 #saved-view.selection-mode .pin-card.is-selected .pin-media-wrapper {
@@ -197,6 +205,7 @@
   bottom: auto;
   width: var(--orbit-size);
   height: var(--orbit-size);
+  transform: translate3d(-50%, -50%, 0);
   background: conic-gradient(
     from 0deg,
     transparent 0deg 65deg,
@@ -219,7 +228,8 @@
   border-radius: 17.5px;
 }
 
-#saved-view.selection-mode .pin-card.is-selected .pin-image-hires {
+#saved-view.selection-mode .pin-card.is-selected .pin-image-hires,
+#saved-view.selection-mode .pin-card.is-selected .pin-image-gif {
   inset: 2.5px;
   width: calc(100% - 5px);
   height: calc(100% - 5px);
