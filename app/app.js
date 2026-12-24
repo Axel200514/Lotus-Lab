@@ -1,19 +1,19 @@
 import { AppRouter } from "./app.routes.js?v=6.5";
 import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.5";
 import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.5";
-import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.10";
+import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.35";
 import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.19";
 import { PwaInstallComponent } from "../modules/shared/components/pwa-install/pwa-install.component.js?v=6.23";
-import { PinService } from "../modules/pins/services/pin.service.js?v=6.5";
-import { SavedService } from "../modules/saved/services/saved.service.js?v=6.16";
-import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.10";
-import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.21";
+import { PinService } from "../modules/pins/services/pin.service.js?v=6.33";
+import { SavedService } from "../modules/saved/services/saved.service.js?v=6.33";
+import { PinListComponent } from "../modules/pins/components/pin-list/pin-list.component.js?v=6.35";
+import { SavedListComponent } from "../modules/saved/components/saved-list/saved-list.component.js?v=6.33";
 import { SearchBarComponent } from "../modules/search/components/search-bar/search-bar.component.js?v=6.5";
 import { TagFilterComponent } from "../modules/search/components/tag-filter/tag-filter.component.js?v=6.5";
-import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.5";
-import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.5";
-import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.5";
-import { NetworkService } from "../modules/core/services/network.service.js?v=6.5";
+import { ExploreMainComponent } from "../modules/explore/components/explore-main/explore-main.component.js?v=6.35";
+import { ExploreService } from "../modules/explore/services/explore.service.js?v=6.33";
+import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.24";
+import { NetworkService } from "../modules/core/services/network.service.js?v=6.33";
 import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.10";
 
 if ("scrollRestoration" in history) {
@@ -131,8 +131,13 @@ class LotusApp {
       (pin, page, limit, excludeIds, signal) => this.pinService.getRelatedPins(pin, page, limit, excludeIds, signal),
       {
         getFallbackHash: () => this.lastViewHash || "",
+        onOpen: () => {
+          this.setGridGifsPaused(true);
+        },
         onClose: () => {
           this.pinModalRequestSeq += 1;
+          this.pinService.resetActivePinRelatedSessions();
+          this.setGridGifsPaused(false);
         }
       }
     );
@@ -330,6 +335,18 @@ class LotusApp {
     });
   }
 
+  setGridGifsPaused(paused) {
+    const cardComponents = [
+      this.pinList && this.pinList.cardComponent,
+      this.savedPinList && this.savedPinList.cardComponent
+    ].filter(Boolean);
+    for (const comp of cardComponents) {
+      if (typeof comp.setGifsPaused === "function") {
+        comp.setGifsPaused(paused);
+      }
+    }
+  }
+
   closeModalIfOpen() {
     if (this.modal && this.modal.isOpen) {
       if (typeof this.modal.closeForNavigation === "function") {
@@ -509,7 +526,7 @@ class LotusApp {
       return;
     }
     if (this.pinList && typeof this.pinList.isBatchVisualReady === "function" && !this.pinList.isBatchVisualReady()) {
-      if (!isSilent && typeof this.pinList.promoteUnsettledCards === "function") {
+      if (typeof this.pinList.promoteUnsettledCards === "function" && (!isSilent || NetworkService.getNetworkTier() === "fast")) {
         this.pinList.promoteUnsettledCards();
       }
       this.waitingForVisualGate = true;
@@ -1147,6 +1164,7 @@ class LotusApp {
     const signal = this.activeFetchController.signal;
 
     this.isLoading = true;
+    const limit = NetworkService.getAdaptiveConfig().feedLimit || API_CONFIG.defaultLimit;
     if (!isSilent) {
       this.loader.show();
     }
@@ -1157,7 +1175,6 @@ class LotusApp {
 
     try {
       let result;
-      const limit = NetworkService.getAdaptiveConfig().feedLimit || API_CONFIG.defaultLimit;
       if (this.currentMode === "topic") {
         result = await this.pinService.getTopicPins(
           this.currentQuery,
