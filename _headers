@@ -9,4 +9,9 @@
   Cross-Origin-Resource-Policy: same-origin
 
 /docs/assets/*
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+
+/favicon.ico
+  ! Cross-Origin-Resource-Policy
   Cross-Origin-Resource-Policy: cross-origin
