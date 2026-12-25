@@ -4,7 +4,7 @@
 
 Lotus is a modern, high-performance visual art discovery client inspired by Pinterest. It enables users to explore trending anime and video game franchises, search community tags with edge-accelerated alias resolution, filter artwork, save favorite pins locally, and view creator attribution.
 
-🌐 **Live Demo**: [https://lotus-lab.pages.dev/](https://lotus-lab.pages.dev/)
+🌐 **Live Demo**: [https://lotuslab.page/](https://lotuslab.page/)
 
 > **Disclaimer**: This is a personal, non-commercial educational study project built to demonstrate high-performance Vanilla JavaScript SPA architecture, clean code, edge computing with Cloudflare D1, and GPU-accelerated rendering. It does not host, store, or sell any media files; all metadata is parsed from public imageboard APIs (Safebooru).
 
@@ -83,31 +83,43 @@ Private, local device pin bookmarking stored via `localStorage` with human-reada
 Lotus-Lab/
 ├── index.html                      # Main entry point and HTML templates
 ├── legal.html                      # Legal, Privacy, and DMCA Transparency Center
+├── 404.html                        # Custom 404 fallback page
+├── sw.js                           # Service worker for PWA shell caching
+├── site.webmanifest                # Web app manifest for PWA installation
+├── _headers                        # Cloudflare Pages HTTP security & cache headers
+├── robots.txt                      # Crawler directives
+├── sitemap.xml                     # XML sitemap
+├── sitemap.txt                     # Plain-text sitemap
 ├── README.md                       # Architectural documentation
-├── docs/                           # Visual preview assets and screenshots
+├── docs/                           # Visual preview assets, icons, and reports
+│   └── assets/                     # Screenshots, banners, logos, and favicons
 ├── styles/                         # Global design system & styles
 │   ├── Fonts/                      # Outfit font files (.ttf)
 │   ├── variables.css               # Design tokens, color palette, and breakpoints
 │   ├── reset.css                   # Cross-browser normalization
 │   ├── layout.css                  # Header, navigation, and masonry grid layouts
 │   ├── utilities.css               # Helper utility classes
-│   └── legal.css                   # Dedicated legal page styling
+│   ├── legal.css                   # Dedicated legal page styling
+│   └── not-found.css               # Dedicated 404 page styling
 ├── modules/
 │   ├── core/                       # Core infrastructure services
 │   │   └── services/
-│   │       └── http.service.js     # Centralized HTTP request wrapper
-│   ├── shared/                     # Shared UI components and utilities
-│   │   ├── components/             # Navbar, Modal, Loader
+│   │       ├── http.service.js     # Centralized HTTP request wrapper
+│   │       └── network.service.js  # Adaptive network quality & thumbnail heuristics
+│   ├── shared/                     # Shared UI components, models, and utilities
+│   │   ├── components/             # Navbar, Modal, Loader, PWA Install banner
 │   │   ├── models/                 # Data entities (PinModel)
-│   │   └── utils/                  # StorageUtils, UI dopamine toasts, helpers
+│   │   └── utils/                  # StorageUtils, UI toasts, image upgrade queue
 │   ├── pins/                       # Pin masonry grid and card components
 │   ├── explore/                    # Visual trend boards and ideas carousel
 │   ├── search/                     # Search bar and tag chip filters
-│   └── saved/                      # Saved pins collection and import/export
+│   ├── saved/                      # Saved pins collection and import/export
+│   └── legal/                      # Legal page navigation and section tracking
 └── app/
     ├── app.js                      # Application bootstrap and lifecycle
     ├── app.routes.js               # Route mapping and hash router
-    └── app.config.js               # API endpoints, Live/Local toggle, and routes
+    ├── app.config.js               # API endpoints, Live/Local toggle, and routes
+    └── pwa-bootstrap.js            # Service worker registration & install prompt hooks
 ```
 
 ---
