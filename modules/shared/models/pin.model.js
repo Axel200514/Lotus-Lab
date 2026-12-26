@@ -12,10 +12,36 @@ const decodeHtmlEntities = (str) => {
     .replace(/&gt;/g, ">");
 };
 
-const isSafeHttpUrl = (url) => {
-  if (typeof url !== "string") return false;
+const parseSafeHttpUrl = (url) => {
+  if (typeof url !== "string") return null;
   const trimmed = url.trim();
-  return trimmed.length > 0 && trimmed.length <= 1024 && /^https?:\/\//i.test(trimmed);
+  if (!trimmed || trimmed.length > 1024 || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const isSafeHttpUrl = (url) => Boolean(parseSafeHttpUrl(url));
+
+export const isSafeMediaUrl = (url) => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === "safebooru.org" || host.endsWith(".safebooru.org");
+};
+
+const normalizeSafeMediaUrl = (url) => {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) return "";
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "safebooru.org" && !host.endsWith(".safebooru.org")) return "";
+  parsed.protocol = "https:";
+  return parsed.toString();
 };
 
 const normalizeTagList = (list) => {
@@ -44,16 +70,14 @@ export class PinModel {
     this.title = decodeHtmlEntities(rawTitle);
     this.character = data.character || "";
     const rawImg = data.previewUrl || data.image || data.sampleUrl || data.fullUrl || "";
-    this.previewUrl = isSafeHttpUrl(rawImg) ? rawImg.trim() : "";
-    this.sampleUrl = isSafeHttpUrl(data.sampleUrl) ? data.sampleUrl.trim() : this.previewUrl;
-    this.fullUrl = isSafeHttpUrl(data.fullUrl) ? data.fullUrl.trim() : (this.sampleUrl || this.previewUrl);
+    this.previewUrl = normalizeSafeMediaUrl(rawImg);
+    this.sampleUrl = normalizeSafeMediaUrl(data.sampleUrl) || this.previewUrl;
+    this.fullUrl = normalizeSafeMediaUrl(data.fullUrl) || this.sampleUrl || this.previewUrl;
     this.hasSample = typeof data.hasSample === "boolean"
       ? data.hasSample
       : !(/\/images\//i.test(this.sampleUrl) && !/\/samples\//i.test(this.sampleUrl));
     const derivedThumb = deriveSafebooruThumbnailUrl(this.previewUrl || this.sampleUrl || this.fullUrl);
-    this.thumbnailUrl = isSafeHttpUrl(data.thumbnailUrl)
-      ? data.thumbnailUrl.trim()
-      : (derivedThumb || this.previewUrl);
+    this.thumbnailUrl = normalizeSafeMediaUrl(data.thumbnailUrl) || normalizeSafeMediaUrl(derivedThumb) || this.previewUrl;
     this.width = Number(data.width) || 1200;
     this.height = Number(data.height) || 1600;
     this.tags = Array.isArray(data.tags)
@@ -86,11 +110,15 @@ export class PinModel {
       }
     }
     this.author = decodeHtmlEntities(data.author || "Visual Artist");
-    this.authorHref = isSafeHttpUrl(data.authorHref)
-      ? data.authorHref.trim()
-      : (this.author && this.author.startsWith("@") ? `https://x.com/${this.author.slice(1)}` : "");
-    this.source = isSafeHttpUrl(data.source) ? data.source.trim() : this.fullUrl;
-    this.sourceDomain = data.sourceDomain || this.deriveDomain(this.source || this.authorHref);
+    const parsedAuthorHref = parseSafeHttpUrl(data.authorHref);
+    this.authorHref = parsedAuthorHref
+      ? parsedAuthorHref.toString()
+      : (this.author && /^@[a-zA-Z0-9_]{1,50}$/.test(this.author) ? `https://x.com/${encodeURIComponent(this.author.slice(1))}` : "");
+    const parsedSource = parseSafeHttpUrl(data.source);
+    this.source = parsedSource ? parsedSource.toString() : this.fullUrl;
+    this.sourceDomain = (this.source || this.authorHref)
+      ? this.deriveDomain(this.source || this.authorHref)
+      : (data.sourceDomain === "Digital Illustration" ? "Digital Illustration" : "safebooru.org");
     this.createdAt = data.createdAt || new Date().toISOString();
     const defaultKey = this.id.startsWith("sb_") ? this.id : `sb_${this.id}`;
     this.artworkKey = data.artworkKey || defaultKey;
@@ -175,6 +203,16 @@ export class PinModel {
     const artistTags = normalizeTagList(item.artist_tags);
 
     const src = (item.source || "").trim();
+    const parsedSrc = parseSafeHttpUrl(src);
+    const srcHost = parsedSrc ? parsedSrc.hostname.toLowerCase().replace(/^www\./, "") : "";
+    const srcPath = parsedSrc ? parsedSrc.pathname : "";
+    const isXHost = srcHost === "twitter.com" || srcHost === "x.com" || srcHost === "mobile.twitter.com" || srcHost === "mobile.x.com";
+    const isBskyHost = srcHost === "bsky.app";
+    const isPixivHost = srcHost === "pixiv.net" || srcHost.endsWith(".pixiv.net") || srcHost === "pximg.net" || srcHost.endsWith(".pximg.net");
+    const isArtstationHost = srcHost === "artstation.com";
+    const isDeviantArtHost = srcHost === "deviantart.com" || srcHost.endsWith(".deviantart.com");
+    const isLofterHost = srcHost.endsWith(".lofter.com") && srcHost.length > ".lofter.com".length;
+
     let authorName = item.artist ? (item.artist.startsWith("@") ? item.artist : `@${item.artist}`) : "";
     let authorHref = `https://safebooru.org/index.php?page=post&s=view&id=${item.id}`;
     let domain = "safebooru.org";
@@ -186,47 +224,47 @@ export class PinModel {
       authorHref = `https://safebooru.org/index.php?page=post&s=list&tags=${encodeURIComponent(explicitArtistTag)}`;
     }
 
-    if (!authorName && (src.includes("twitter.com/") || src.includes("x.com/"))) {
-      const match = src.match(/(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)/);
-      if (match && match[1] && match[1] !== "i") {
+    if (!authorName && isXHost) {
+      const match = srcPath.match(/^\/([a-zA-Z0-9_]{1,50})(?:\/|$)/);
+      if (match && match[1] && !/^(?:i|home|intent|search|hashtag|explore)$/i.test(match[1])) {
         authorName = `@${match[1]}`;
-        authorHref = `https://x.com/${match[1]}`;
+        authorHref = `https://x.com/${encodeURIComponent(match[1])}`;
         domain = "x.com";
       }
-    } else if (!authorName && src.includes("bsky.app/profile/")) {
-      const match = src.match(/bsky\.app\/profile\/([^/?#]+)/);
+    } else if (!authorName && isBskyHost && srcPath.startsWith("/profile/")) {
+      const match = srcPath.match(/^\/profile\/([^/?#]+)/);
       if (match && match[1]) {
         domain = "bsky.app";
-        authorHref = src;
+        authorHref = parsedSrc.toString();
         if (!match[1].startsWith("did:plc:")) {
           authorName = `@${match[1]}`;
         }
       }
-    } else if (!authorName && (src.includes("pixiv.net") || src.includes("pximg.net"))) {
+    } else if (!authorName && isPixivHost) {
       domain = "pixiv.net";
       authorName = artistTags[0] ? `@${artistTags[0]}` : "Pixiv Artist";
-      const pixivMatch = src.match(/(?:artworks\/|illust_id=|\/|_)(\d{6,12})(?:_p|\.|$)/);
-      authorHref = pixivMatch ? `https://www.pixiv.net/artworks/${pixivMatch[1]}` : (src.startsWith("http") ? src : "https://www.pixiv.net");
-    } else if (!authorName && src.includes("artstation.com/")) {
-      const match = src.match(/artstation\.com\/([a-zA-Z0-9_-]+)/);
-      if (match && match[1]) {
+      const pixivMatch = parsedSrc.toString().match(/(?:artworks\/|illust_id=|\/|_)(\d{6,12})(?:_p|\.|$)/);
+      authorHref = pixivMatch ? `https://www.pixiv.net/artworks/${pixivMatch[1]}` : parsedSrc.toString();
+    } else if (!authorName && isArtstationHost) {
+      const match = srcPath.match(/^\/([a-zA-Z0-9_-]{1,60})(?:\/|$)/);
+      if (match && match[1] && !/^(?:artwork|search|projects|marketplace)$/i.test(match[1])) {
         authorName = `@${match[1]}`;
-        authorHref = `https://www.artstation.com/${match[1]}`;
+        authorHref = `https://www.artstation.com/${encodeURIComponent(match[1])}`;
         domain = "artstation.com";
       }
-    } else if (!authorName && src.includes("deviantart.com/")) {
-      const match = src.match(/deviantart\.com\/([a-zA-Z0-9_-]+)/);
+    } else if (!authorName && isDeviantArtHost) {
+      const match = srcPath.match(/^\/([a-zA-Z0-9_-]{1,60})(?:\/|$)/);
       if (match && match[1]) {
         authorName = `@${match[1]}`;
-        authorHref = `https://www.deviantart.com/${match[1]}`;
+        authorHref = `https://www.deviantart.com/${encodeURIComponent(match[1])}`;
         domain = "deviantart.com";
       }
-    } else if (!authorName && src.includes("lofter.com")) {
-      domain = "lofter.com";
-      const match = src.match(/https?:\/\/([a-zA-Z0-9_-]+)\.lofter\.com/);
-      if (match && match[1]) {
-        authorName = `@${match[1]}`;
-        authorHref = `https://${match[1]}.lofter.com`;
+    } else if (!authorName && isLofterHost) {
+      const sub = srcHost.slice(0, -".lofter.com".length);
+      if (/^[a-z0-9_-]{1,60}$/.test(sub)) {
+        domain = "lofter.com";
+        authorName = `@${sub}`;
+        authorHref = `https://${sub}.lofter.com`;
       }
     }
 
@@ -331,13 +369,13 @@ export class PinModel {
     }
 
     let artworkKey = "";
-    if (src.includes("pixiv.net") || src.includes("pximg.net")) {
-      const pm = src.match(/(?:artworks\/|illust_id=|\/|_)(\d{6,12})(?:_p|\.|$)/);
+    if (isPixivHost && parsedSrc) {
+      const pm = parsedSrc.toString().match(/(?:artworks\/|illust_id=|\/|_)(\d{6,12})(?:_p|\.|$)/);
       if (pm && pm[1]) {
         artworkKey = `pixiv_${pm[1]}`;
       }
-    } else if (src.includes("twitter.com/") || src.includes("x.com/")) {
-      const tm = src.match(/(?:twitter\.com|x\.com)\/[^/]+\/status\/(\d+)/i);
+    } else if (isXHost) {
+      const tm = srcPath.match(/^\/[^/]+\/status\/(\d+)/i);
       if (tm && tm[1]) {
         artworkKey = `x_${tm[1]}`;
       }

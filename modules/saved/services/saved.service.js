@@ -1,9 +1,8 @@
 import { StorageUtils } from "../../shared/utils/storage.utils.js?v=6.24";
-import { PinModel } from "../../shared/models/pin.model.js?v=6.33";
+import { PinModel, isSafeMediaUrl } from "../../shared/models/pin.model.js?v=6.33";
 
 const MAX_IMPORT_PINS = 2000;
 const MAX_TOTAL_PINS = 2500;
-const MAX_URL_LENGTH = 1024;
 
 const normalizeArtworkKey = (id, artworkKey) => {
   if (artworkKey) return artworkKey;
@@ -91,7 +90,7 @@ export class SavedService {
 
       const rawImg = raw.previewUrl || raw.image || raw.sampleUrl || raw.fullUrl || "";
       const cleanImg = typeof rawImg === "string" ? rawImg.trim() : "";
-      if (!cleanImg || cleanImg.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(cleanImg)) {
+      if (!isSafeMediaUrl(cleanImg)) {
         invalidCount++;
         continue;
       }
