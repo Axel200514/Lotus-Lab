@@ -39,14 +39,14 @@
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, rgba(236, 72, 153, 0.95) 0%, rgba(219, 39, 119, 0.9) 100%);
+  background: linear-gradient(180deg, rgba(var(--brand-rgb), 0.95) 0%, rgba(var(--brand-dark-rgb), 0.9) 100%);
   color: #ffffff;
   border-radius: var(--radius-full);
   padding: 10px 24px;
   font-size: 0.95rem;
   font-weight: 700;
   border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.45), 0 4px 16px rgba(236, 72, 153, 0.35);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.45), 0 4px 16px rgba(var(--brand-rgb), 0.35);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -56,9 +56,9 @@
 }
 
 .btn-primary:hover {
-  background: linear-gradient(180deg, rgba(244, 114, 182, 0.98) 0%, rgba(236, 72, 153, 0.95) 100%);
+  background: linear-gradient(180deg, rgba(var(--brand-light-rgb), 0.98) 0%, rgba(var(--brand-rgb), 0.95) 100%);
   transform: scale(1.04);
-  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.55), 0 6px 22px rgba(236, 72, 153, 0.45);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.55), 0 6px 22px rgba(var(--brand-rgb), 0.45);
 }
 
 .btn-primary:active {
@@ -106,9 +106,9 @@ textarea,
   --orbit-speed: 6.5s;
   --orbit-inset: 1.5px;
   --orbit-radius: var(--radius-lg);
-  --orbit-base: rgba(236, 72, 153, 0.22);
-  --orbit-color: rgba(236, 72, 153, 0.34);
-  --orbit-peak: rgba(249, 168, 212, 0.85);
+  --orbit-base: rgba(var(--brand-rgb), 0.22);
+  --orbit-color: rgba(var(--brand-rgb), 0.34);
+  --orbit-peak: var(--brand-pale);
   --orbit-bg: #12151f;
   --orbit-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   background: var(--orbit-base);
@@ -158,11 +158,11 @@ textarea,
   --radar-speed: 3.6s;
   --radar-blink-speed: 2.6s;
   --radar-inset: 1.5px;
-  --radar-bg: radial-gradient(circle at 50% 35%, rgba(236, 72, 153, 0.18) 0%, rgba(18, 22, 30, 0.96) 74%);
+  --radar-bg: radial-gradient(circle at 50% 35%, rgba(var(--brand-rgb), 0.18) 0%, rgba(18, 22, 30, 0.96) 74%);
   --radar-inner-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.16);
   position: relative;
   border-radius: var(--radius-full);
-  background: rgba(236, 72, 153, 0.24);
+  background: rgba(var(--brand-rgb), 0.24);
   overflow: hidden;
   isolation: isolate;
 }
@@ -177,10 +177,10 @@ textarea,
   background: conic-gradient(
     from 0deg,
     transparent 0deg 210deg,
-    rgba(244, 114, 182, 0.35) 255deg,
-    #ec4899 300deg,
-    #fbcfe8 330deg,
-    #ec4899 348deg,
+    rgba(var(--brand-light-rgb), 0.35) 255deg,
+    var(--brand-lotus) 300deg,
+    var(--brand-pale) 330deg,
+    var(--brand-lotus) 348deg,
     transparent 360deg
   );
   transform: translate3d(-50%, -50%, 0) rotate(0deg);

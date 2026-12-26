@@ -2,9 +2,9 @@
   --orbit-size: 520px;
   --orbit-speed: 5.5s;
   --orbit-radius: 22px;
-  --orbit-base: rgba(236, 72, 153, 0.24);
-  --orbit-color: rgba(236, 72, 153, 0.38);
-  --orbit-peak: #fbcfe8;
+  --orbit-base: rgba(var(--brand-rgb), 0.24);
+  --orbit-color: rgba(var(--brand-rgb), 0.38);
+  --orbit-peak: var(--brand-pale);
   --orbit-bg: #12141e;
   position: fixed;
   top: calc(var(--header-height) + 12px);
@@ -15,7 +15,7 @@
   gap: 14px;
   width: min(440px, calc(100vw - 32px));
   padding: 13px 15px 13px 13px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), 0 0 28px rgba(236, 72, 153, 0.18);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), 0 0 28px rgba(var(--brand-rgb), 0.18);
   opacity: 0;
   pointer-events: none;
   touch-action: manipulation;
@@ -41,8 +41,8 @@
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  background: radial-gradient(circle at 50% 40%, rgba(236, 72, 153, 0.22) 0%, rgba(10, 12, 18, 0.96) 76%);
-  border: 1px solid rgba(236, 72, 153, 0.42);
+  background: radial-gradient(circle at 50% 40%, rgba(var(--brand-rgb), 0.22) 0%, rgba(10, 12, 18, 0.96) 76%);
+  border: 1px solid rgba(var(--brand-rgb), 0.42);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.14);
   display: flex;
   align-items: center;
@@ -55,7 +55,7 @@
   position: absolute;
   inset: -1px;
   border-radius: 14px;
-  border: 1px solid rgba(249, 168, 212, 0.8);
+  border: 1px solid rgba(var(--brand-light-rgb), 0.8);
   pointer-events: none;
   animation: pwa-rim-pulse 2.4s ease-in-out infinite alternate;
 }
@@ -107,14 +107,14 @@
   padding: 9px 18px;
   border-radius: var(--radius-full);
   border: 1px solid rgba(255, 255, 255, 0.28);
-  background: linear-gradient(180deg, #f43f97 0%, #db2777 100%);
+  background: linear-gradient(180deg, rgb(var(--brand-rgb)) 0%, rgb(var(--brand-dark-rgb)) 100%);
   color: #ffffff;
   font-size: 0.86rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   cursor: pointer;
   touch-action: manipulation;
-  box-shadow: 0 6px 20px rgba(236, 72, 153, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.38);
+  box-shadow: 0 6px 20px rgba(var(--brand-rgb), 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.38);
   transition: transform var(--transition-spring-fast), background-color var(--transition-fast);
 }
 
@@ -141,7 +141,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  border: 1.5px solid rgba(255, 228, 242, 0.9);
+  border: 1.5px solid var(--brand-pale);
   pointer-events: none;
   animation: pwa-rim-pulse 1.9s ease-in-out infinite alternate;
 }
@@ -166,7 +166,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .pwa-install-cta:hover {
-    background: linear-gradient(180deg, #f656a5 0%, #ec4899 100%);
+    background: linear-gradient(180deg, rgb(var(--brand-light-rgb)) 0%, rgb(var(--brand-rgb)) 100%);
     transform: scale(1.05);
   }
 

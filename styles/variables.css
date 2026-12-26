@@ -37,7 +37,11 @@
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
-  --brand-lotus: #ec4899;
+  --brand-rgb: 236, 72, 153;
+  --brand-dark-rgb: 219, 39, 119;
+  --brand-light-rgb: 244, 114, 182;
+  --brand-pale: #fbcfe8;
+  --brand-lotus: rgb(var(--brand-rgb));
   --border-subtle: rgba(255, 255, 255, 0.1);
   --radius-sm: 10px;
   --radius-lg: 26px;
