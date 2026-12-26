@@ -1,0 +1,81 @@
+:root[data-season="christmas"] {
+  --bg-primary: #06110d;
+  --bg-card: rgba(232, 248, 242, 0.05);
+  --bg-input: rgba(232, 248, 242, 0.08);
+  --text-secondary: #a7c4b9;
+  --text-muted: #76988c;
+  --brand-rgb: 217, 38, 56;
+  --brand-dark-rgb: 158, 20, 38;
+  --brand-light-rgb: 248, 113, 113;
+  --brand-pale: #fde68a;
+  --border-subtle: rgba(253, 230, 138, 0.14);
+  --glass-bg: rgba(9, 24, 19, 0.78);
+  --glass-bg-hover: rgba(15, 36, 28, 0.9);
+  --glass-border: 1px solid rgba(253, 230, 138, 0.2);
+  --glass-border-subtle: 1px solid rgba(253, 230, 138, 0.12);
+  --season-aura:
+    radial-gradient(ellipse 85% 70% at 50% 0%, rgba(18, 96, 68, 0.36), transparent 74%),
+    radial-gradient(ellipse 46% 54% at 10% 10%, rgba(217, 38, 56, 0.14), transparent 72%),
+    radial-gradient(ellipse 46% 54% at 90% 8%, rgba(253, 230, 138, 0.1), transparent 72%);
+  --season-header-bg: rgba(6, 17, 13, 0.9);
+  --season-hairline: linear-gradient(90deg, transparent 0%, rgba(253, 230, 138, 0.55) 22%, rgba(248, 113, 113, 0.5) 50%, rgba(253, 230, 138, 0.55) 78%, transparent 100%);
+  --season-logo-filter: hue-rotate(25deg) saturate(1.14) brightness(1.06);
+  --season-surface: rgba(12, 30, 23, 0.75);
+  --season-surface-hover: rgba(20, 46, 36, 0.88);
+  --season-panel-bg: rgba(9, 24, 19, 0.93);
+  --season-media-bg: #050e0b;
+  --season-orbit-bg: #0a1a14;
+  --season-mobile-header: rgba(6, 17, 13, 0.97);
+  --season-mobile-surface: rgba(10, 26, 20, 0.96);
+  --season-border-soft: rgba(253, 230, 138, 0.14);
+  --season-border: rgba(253, 230, 138, 0.18);
+  --season-border-strong: rgba(253, 230, 138, 0.28);
+  --season-active-border: rgba(253, 230, 138, 0.45);
+  --season-highlight: rgba(253, 230, 138, 0.14);
+  --season-card-bg: linear-gradient(145deg, #0c1c16 0%, #142a22 100%);
+  --season-card-border: rgba(224, 242, 254, 0.12);
+  --season-p-color: rgba(224, 242, 254, 0.74);
+  --season-p-color-alt: rgba(255, 255, 255, 0.68);
+  --season-p-color-accent: rgba(253, 230, 138, 0.74);
+}
+
+:root[data-season="christmas"] .season-fx::before,
+:root[data-season="christmas"] .season-fx::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  pointer-events: none;
+  background-size: 160px 10px;
+  animation: xmas-lights-breathe 2.4s ease-in-out infinite alternate;
+}
+
+:root[data-season="christmas"] .season-fx::before {
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(253, 230, 138, 1) 0 1.8px, rgba(253, 230, 138, 0.34) 4.2px, transparent 6px),
+    radial-gradient(circle at 50% 45%, rgba(110, 231, 183, 0.96) 0 1.7px, rgba(16, 185, 129, 0.3) 4.2px, transparent 6px);
+  background-position: 0 0, 80px 0;
+}
+
+:root[data-season="christmas"] .season-fx::after {
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(248, 113, 113, 1) 0 1.8px, rgba(217, 38, 56, 0.34) 4.2px, transparent 6px),
+    radial-gradient(circle at 50% 45%, rgba(224, 242, 254, 0.96) 0 1.7px, rgba(186, 230, 253, 0.3) 4.2px, transparent 6px);
+  background-position: 40px 0, 120px 0;
+  animation-delay: -2.4s;
+}
+
+@keyframes xmas-lights-breathe {
+  from { opacity: 0.12; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-season="christmas"] .season-fx::before,
+  :root[data-season="christmas"] .season-fx::after {
+    animation: none;
+    opacity: 0.72;
+  }
+}
