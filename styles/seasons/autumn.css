@@ -1,0 +1,71 @@
+:root[data-season="autumn"] {
+  --bg-primary: #120b07;
+  --bg-card: rgba(255, 240, 224, 0.05);
+  --bg-input: rgba(255, 240, 224, 0.08);
+  --text-secondary: #cbb19c;
+  --text-muted: #967a65;
+  --brand-rgb: 217, 95, 24;
+  --brand-dark-rgb: 162, 56, 12;
+  --brand-light-rgb: 245, 148, 66;
+  --brand-pale: #fcd34d;
+  --border-subtle: rgba(252, 211, 77, 0.16);
+  --glass-bg: rgba(28, 17, 11, 0.82);
+  --glass-bg-hover: rgba(42, 25, 16, 0.92);
+  --glass-border: 1px solid rgba(252, 211, 77, 0.24);
+  --glass-border-subtle: 1px solid rgba(252, 211, 77, 0.14);
+  --season-aura:
+    radial-gradient(ellipse 85% 70% at 50% 0%, rgba(168, 72, 20, 0.36), transparent 74%),
+    radial-gradient(ellipse 46% 54% at 12% 10%, rgba(185, 28, 28, 0.16), transparent 72%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80' fill='none'%3E%3Cpath d='M40 22C47 29 48 41 40 50C32 41 33 29 40 22Z' stroke='%23f59e0b' stroke-opacity='0.065' stroke-width='1.1'/%3E%3Cpath d='M40 24V54' stroke='%23ea580c' stroke-opacity='0.06' stroke-width='1' stroke-linecap='round'/%3E%3Cpath d='M12 18C18 12 24 20 30 14' stroke='%23fcd34d' stroke-opacity='0.05' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
+  --season-bg-repeat: no-repeat, no-repeat, repeat;
+  --season-bg-size: 100% 680px, 100% 680px, 80px 80px;
+  --season-header-bg: rgba(18, 11, 7, 0.92);
+  --season-hairline: linear-gradient(90deg, rgba(185, 28, 28, 0.55) 0%, rgba(217, 95, 24, 0.72) 50%, rgba(252, 211, 77, 0.65) 100%);
+  --season-header-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 190 80' fill='none'%3E%3Cpath d='M160 14L170 28L184 26L174 38L182 52L166 46L158 60L154 44L140 40L154 30Z' stroke='%23fcd34d' stroke-opacity='0.36' fill='%23d95f18' fill-opacity='0.16' stroke-width='1.2'/%3E%3Cpath d='M114 28L122 36L134 34L126 44L132 54L120 50L114 60L112 48L102 44L112 36Z' stroke='%23f59e0b' stroke-opacity='0.26' fill='%23b91c1c' fill-opacity='0.12' stroke-width='1'/%3E%3C/svg%3E");
+  --season-divider-display: block;
+  --season-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 12' fill='none'%3E%3Cpath d='M0 7C26 3 54 11 80 6C106 2 134 10 160 7' stroke='%23d95f18' stroke-opacity='0.44' stroke-width='1.15'/%3E%3Cpath d='M44 6C48 2 54 2.5 56 6.5C51 9 46 8.5 44 6Z' fill='%23f59e0b' fill-opacity='0.52'/%3E%3Cpath d='M118 6C122 2.5 128 3 130 7C125 9.5 120 8.5 118 6Z' fill='%23ea580c' fill-opacity='0.54'/%3E%3Cellipse cx='80' cy='6.5' rx='3.2' ry='2.4' fill='%23fcd34d' fill-opacity='0.5'/%3E%3C/svg%3E");
+  --season-logo-filter: hue-rotate(42deg) saturate(1.22) brightness(1.06);
+  --season-surface: rgba(34, 21, 14, 0.78);
+  --season-surface-hover: rgba(50, 31, 20, 0.9);
+  --season-panel-bg: rgba(24, 15, 10, 0.94);
+  --season-media-bg: #0d0805;
+  --season-orbit-bg: #1c110b;
+  --season-mobile-header: rgba(18, 11, 7, 0.97);
+  --season-mobile-surface: rgba(30, 18, 12, 0.96);
+  --season-border-soft: rgba(252, 211, 77, 0.14);
+  --season-border: rgba(252, 211, 77, 0.2);
+  --season-border-strong: rgba(252, 211, 77, 0.36);
+  --season-active-border: rgba(252, 211, 77, 0.5);
+  --season-highlight: rgba(252, 211, 77, 0.16);
+  --season-card-bg: linear-gradient(145deg, #1d120c 0%, #2a1a11 100%);
+  --season-card-border: rgba(252, 211, 77, 0.13);
+  --season-p-color: rgba(234, 88, 12, 0.82);
+  --season-p-color-alt: rgba(251, 191, 36, 0.78);
+  --season-p-color-accent: rgba(185, 28, 28, 0.82);
+  --season-wind-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 160' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='aw1' x1='0' y1='80' x2='600' y2='80' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23fcd34d' stop-opacity='0'/%3E%3Cstop offset='38%25' stop-color='%23f59e0b' stop-opacity='0.26'/%3E%3Cstop offset='74%25' stop-color='%23ea580c' stop-opacity='0.2'/%3E%3Cstop offset='100%25' stop-color='%23ea580c' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M10 86C130 48 250 118 380 74C460 48 532 62 590 46' stroke='url(%23aw1)' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M55 118C175 90 300 140 435 98C498 80 548 84 588 74' stroke='url(%23aw1)' stroke-opacity='0.72' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E");
+  --season-wind-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 160' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='aw2' x1='0' y1='80' x2='600' y2='80' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23ea580c' stop-opacity='0'/%3E%3Cstop offset='42%25' stop-color='%23fcd34d' stop-opacity='0.22'/%3E%3Cstop offset='80%25' stop-color='%23f59e0b' stop-opacity='0.16'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M15 74C145 110 280 46 415 88C488 110 542 94 590 80' stroke='url(%23aw2)' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+:root[data-season="autumn"] .season-particle {
+  width: 10px;
+  height: 6px;
+  border-radius: 0 78% 0 78%;
+  animation-name: season-drift;
+}
+
+:root[data-season="autumn"] .season-particle:nth-child(odd) {
+  width: 8px;
+  height: 5px;
+  animation-name: season-drift-alt;
+}
+
+:root[data-season="autumn"] .season-particle:nth-child(4n) {
+  width: 12px;
+  height: 7px;
+}
+
+@media (max-width: 768px) {
+  :root[data-season="autumn"] .season-particle:nth-child(n+10) {
+    display: none;
+  }
+}

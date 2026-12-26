@@ -1,0 +1,42 @@
+:root[data-season="halloween"] {
+  --bg-primary: #09050f;
+  --bg-card: rgba(242, 232, 255, 0.05);
+  --bg-input: rgba(242, 232, 255, 0.08);
+  --text-secondary: #bca9d4;
+  --text-muted: #8671a3;
+  --brand-rgb: 249, 102, 16;
+  --brand-dark-rgb: 184, 54, 8;
+  --brand-light-rgb: 253, 152, 66;
+  --brand-pale: #e9d5ff;
+  --border-subtle: rgba(192, 132, 252, 0.2);
+  --glass-bg: rgba(17, 10, 28, 0.84);
+  --glass-bg-hover: rgba(28, 17, 45, 0.92);
+  --glass-border: 1px solid rgba(192, 132, 252, 0.26);
+  --glass-border-subtle: 1px solid rgba(192, 132, 252, 0.15);
+  --season-aura:
+    radial-gradient(ellipse 85% 70% at 50% 0%, rgba(126, 34, 206, 0.4), transparent 74%),
+    radial-gradient(ellipse 46% 54% at 12% 10%, rgba(249, 102, 16, 0.2), transparent 72%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='84' height='84' viewBox='0 0 84 84' fill='none'%3E%3Cpath d='M22 18A7 7 0 1 0 30 27A5.5 5.5 0 1 1 22 18Z' fill='%23e9d5ff' fill-opacity='0.065'/%3E%3Cpath d='M58 54C55 50 50 50 47 53C50 54 51 56 52 58C54 56 56 56 58 58C60 56 62 56 64 58C65 56 66 54 69 53C66 50 61 50 58 54Z' fill='%23fb923c' fill-opacity='0.06'/%3E%3Ccircle cx='66' cy='20' r='1.3' fill='%23c084fc' fill-opacity='0.075'/%3E%3C/svg%3E");
+  --season-bg-repeat: no-repeat, no-repeat, repeat;
+  --season-bg-size: 100% 680px, 100% 680px, 84px 84px;
+  --season-header-bg: rgba(9, 5, 15, 0.92);
+  --season-hairline: linear-gradient(90deg, rgba(168, 85, 247, 0.65) 0%, rgba(249, 102, 16, 0.8) 50%, rgba(168, 85, 247, 0.65) 100%);
+  --season-header-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 190 80' fill='none'%3E%3Cg stroke='%23e9d5ff' stroke-opacity='0.34' stroke-width='1'%3E%3Cpath d='M190 0L74 14M190 0L98 48M190 0L136 78'/%3E%3Cpath d='M158 4Q162 20 176 30Q184 34 190 34'/%3E%3Cpath d='M124 8Q134 36 158 56Q176 66 190 68'/%3E%3C/g%3E%3Cpath d='M84 22A12 12 0 1 0 98 38A9.5 9.5 0 1 1 84 22Z' fill='%23fde68a' fill-opacity='0.44'/%3E%3Cpath d='M118 46C115 41 110 41 105 44C108 45 110 47 110 50C113 48 115 48 118 50C121 48 123 48 126 50C126 47 128 45 131 44C126 41 121 41 118 46Z' fill='%23fb923c' fill-opacity='0.64'/%3E%3C/svg%3E");
+  --season-divider-display: block;
+  --season-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 12' fill='none'%3E%3Cpath d='M0 2Q20 10 40 2Q60 10 80 2Q100 10 120 2Q140 10 160 2' stroke='%23c084fc' stroke-opacity='0.44' stroke-width='1.1'/%3E%3Cpath d='M78 3.2A4 4 0 1 0 83 8.8A3.2 3.2 0 1 1 78 3.2Z' fill='%23fde68a' fill-opacity='0.64'/%3E%3Cpath d='M40 6.5C38.2 4.5 35.5 4.5 33.5 6C35 6.6 36 7.5 36.2 8.8C37.5 7.8 38.8 7.8 40 8.8C41.2 7.8 42.5 7.8 43.8 8.8C44 7.5 45 6.6 46.5 6C44.5 4.5 41.8 4.5 40 6.5Z' fill='%23fb923c' fill-opacity='0.66'/%3E%3Ccircle cx='120' cy='7' r='1.6' fill='%23fb923c' fill-opacity='0.62'/%3E%3C/svg%3E");
+  --season-logo-filter: hue-rotate(44deg) saturate(1.34) brightness(1.1);
+  --season-surface: rgba(22, 13, 36, 0.8);
+  --season-surface-hover: rgba(35, 21, 56, 0.92);
+  --season-panel-bg: rgba(15, 9, 25, 0.94);
+  --season-media-bg: #06030b;
+  --season-orbit-bg: #120a1e;
+  --season-mobile-header: rgba(9, 5, 15, 0.97);
+  --season-mobile-surface: rgba(19, 11, 31, 0.96);
+  --season-border-soft: rgba(192, 132, 252, 0.18);
+  --season-border: rgba(192, 132, 252, 0.24);
+  --season-border-strong: rgba(249, 102, 16, 0.46);
+  --season-active-border: rgba(233, 213, 255, 0.54);
+  --season-highlight: rgba(192, 132, 252, 0.18);
+  --season-card-bg: linear-gradient(145deg, #130b20 0%, #1f1334 100%);
+  --season-card-border: rgba(192, 132, 252, 0.16);
+}

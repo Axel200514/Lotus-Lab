@@ -1,0 +1,126 @@
+:root[data-season="summer"] {
+  --bg-primary: #061b24;
+  --bg-card: rgba(224, 250, 255, 0.06);
+  --bg-input: rgba(224, 250, 255, 0.09);
+  --text-secondary: #9fd0dc;
+  --text-muted: #699dad;
+  --brand-rgb: 249, 115, 22;
+  --brand-dark-rgb: 217, 68, 36;
+  --brand-light-rgb: 253, 186, 86;
+  --brand-pale: #fde047;
+  --border-subtle: rgba(45, 212, 191, 0.22);
+  --glass-bg: rgba(7, 32, 43, 0.84);
+  --glass-bg-hover: rgba(12, 46, 61, 0.92);
+  --glass-border: 1px solid rgba(253, 224, 71, 0.26);
+  --glass-border-subtle: 1px solid rgba(45, 212, 191, 0.16);
+  --season-aura:
+    radial-gradient(ellipse 52% 58% at 92% 4%, rgba(253, 224, 71, 0.28), rgba(249, 115, 22, 0.14) 45%, transparent 74%),
+    radial-gradient(ellipse 75% 66% at 32% 0%, rgba(20, 184, 166, 0.28), transparent 74%),
+    radial-gradient(ellipse 46% 52% at 8% 10%, rgba(249, 115, 22, 0.16), transparent 72%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48' viewBox='0 0 96 48' fill='none'%3E%3Cpath d='M0 24Q24 12 48 24T96 24' stroke='%232dd4bf' stroke-opacity='0.08' stroke-width='1.15'/%3E%3Cpath d='M0 38Q24 26 48 38T96 38' stroke='%23fde047' stroke-opacity='0.045' stroke-width='1'/%3E%3Ccircle cx='48' cy='10' r='1.2' fill='%23fde047' fill-opacity='0.09'/%3E%3C/svg%3E");
+  --season-bg-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  --season-bg-size: 100% 680px, 100% 680px, 100% 680px, 96px 48px;
+  --season-header-bg: rgba(6, 27, 36, 0.9);
+  --season-hairline: linear-gradient(90deg, rgba(45, 212, 191, 0.72) 0%, rgba(56, 189, 248, 0.7) 34%, rgba(251, 146, 60, 0.8) 68%, rgba(253, 224, 71, 0.9) 100%);
+  --season-header-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 80' fill='none'%3E%3Cdefs%3E%3CradialGradient id='sg' cx='192' cy='10' r='78' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23fde047' stop-opacity='0.34'/%3E%3Cstop offset='45%25' stop-color='%23fb923c' stop-opacity='0.14'/%3E%3Cstop offset='100%25' stop-color='%23fb923c' stop-opacity='0'/%3E%3C/radialGradient%3E%3ClinearGradient id='wg' x1='0' y1='64' x2='220' y2='64' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%232dd4bf' stop-opacity='0'/%3E%3Cstop offset='60%25' stop-color='%232dd4bf' stop-opacity='0.36'/%3E%3Cstop offset='100%25' stop-color='%23fde047' stop-opacity='0.44'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='220' height='80' fill='url(%23sg)'/%3E%3Cpath d='M36 66C84 52 134 74 220 56' stroke='url(%23wg)' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M78 74C122 64 166 78 220 68' stroke='url(%23wg)' stroke-opacity='0.7' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E");
+  --season-header-art-size: 220px 80px;
+  --season-divider-display: block;
+  --season-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 12' fill='none'%3E%3Cpath d='M0 5Q20 1 40 5T80 5T120 5T160 5' stroke='%232dd4bf' stroke-opacity='0.64' stroke-width='1.4'/%3E%3Cpath d='M0 9.5Q20 5.5 40 9.5T80 9.5T120 9.5T160 9.5' stroke='%23fde047' stroke-opacity='0.48' stroke-width='1.1'/%3E%3Ccircle cx='80' cy='5' r='1.7' fill='%23fb923c' fill-opacity='0.72'/%3E%3C/svg%3E");
+  --season-logo-filter: hue-rotate(48deg) saturate(1.28) brightness(1.12);
+  --season-surface: rgba(9, 38, 51, 0.8);
+  --season-surface-hover: rgba(15, 56, 74, 0.92);
+  --season-panel-bg: rgba(7, 30, 41, 0.94);
+  --season-media-bg: #04141c;
+  --season-orbit-bg: #082431;
+  --season-mobile-header: rgba(6, 27, 36, 0.97);
+  --season-mobile-surface: rgba(9, 34, 46, 0.96);
+  --season-border-soft: rgba(45, 212, 191, 0.2);
+  --season-border: rgba(45, 212, 191, 0.28);
+  --season-border-strong: rgba(253, 224, 71, 0.42);
+  --season-active-border: rgba(253, 224, 71, 0.62);
+  --season-highlight: rgba(45, 212, 191, 0.22);
+  --season-card-bg: linear-gradient(145deg, #092330 0%, #103749 100%);
+  --season-card-border: rgba(45, 212, 191, 0.18);
+}
+
+:root[data-season="summer"] .app-container {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+}
+
+:root[data-season="summer"] .app-container::before,
+:root[data-season="summer"] .app-container::after {
+  content: "";
+  position: absolute;
+  top: var(--header-height);
+  left: -8%;
+  right: -8%;
+  height: 580px;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: 92% 0%;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+:root[data-season="summer"] .app-container::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 580' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b1' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeGaussianBlur stdDeviation='26'/%3E%3C/filter%3E%3CradialGradient id='g1' cx='860' cy='0' r='600' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23fde047' stop-opacity='0.32'/%3E%3Cstop offset='38%25' stop-color='%23fb923c' stop-opacity='0.14'/%3E%3Cstop offset='72%25' stop-color='%232dd4bf' stop-opacity='0.04'/%3E%3Cstop offset='100%25' stop-color='%232dd4bf' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg filter='url(%23b1)' fill='url(%23g1)'%3E%3Cpolygon points='860,-10 825,-10 240,390 365,465'/%3E%3Cpolygon points='870,-10 842,-10 560,500 680,520'/%3E%3C/g%3E%3C/svg%3E");
+  animation: summer-rays-a 14s ease-in-out infinite alternate;
+}
+
+:root[data-season="summer"] .app-container::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 580' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b2' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeGaussianBlur stdDeviation='28'/%3E%3C/filter%3E%3CradialGradient id='g2' cx='860' cy='0' r='580' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%232dd4bf' stop-opacity='0.26'/%3E%3Cstop offset='42%25' stop-color='%23fde047' stop-opacity='0.12'/%3E%3Cstop offset='76%25' stop-color='%2338bdf8' stop-opacity='0.03'/%3E%3Cstop offset='100%25' stop-color='%2338bdf8' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg filter='url(%23b2)' fill='url(%23g2)'%3E%3Cpolygon points='855,-10 825,-10 410,480 530,515'/%3E%3Cpolygon points='875,-10 850,-10 700,510 815,515'/%3E%3C/g%3E%3C/svg%3E");
+  animation: summer-rays-b 19s ease-in-out infinite alternate;
+}
+
+@keyframes summer-rays-a {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-7deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(-2%, 0, 0) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(2%, 0, 0) rotate(8deg);
+    opacity: 0.78;
+  }
+}
+
+@keyframes summer-rays-b {
+  0% {
+    transform: translate3d(2%, 0, 0) rotate(6deg);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(-2%, 0, 0) rotate(-3deg);
+    opacity: 0.94;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-9deg);
+    opacity: 0.62;
+  }
+}
+
+@media (max-width: 640px) {
+  :root[data-season="summer"] .app-container::before,
+  :root[data-season="summer"] .app-container::after {
+    top: 54px;
+    height: 440px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-season="summer"] .app-container::before,
+  :root[data-season="summer"] .app-container::after {
+    animation: none;
+    opacity: 0.82;
+  }
+}
+
+:root[data-season="summer"] body.data-saver-active .app-container::before,
+:root[data-season="summer"] body.data-saver-active .app-container::after {
+  animation: none;
+}
