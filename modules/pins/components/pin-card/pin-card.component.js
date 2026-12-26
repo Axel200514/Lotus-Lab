@@ -415,6 +415,9 @@ export class PinCardComponent {
         onImageLoaded(true);
         return;
       }
+      if (typeof NetworkService.recordImageTimeout === "function") {
+        NetworkService.recordImageTimeout();
+      }
       if (clearSlot) releaseBaseSlot = null;
       if (typeof img.dispatchEvent === "function" && typeof Event === "function") {
         img.dispatchEvent(new Event("error"));
@@ -490,7 +493,7 @@ export class PinCardComponent {
       isPromoted = true;
       if (!isBaseLoaded) {
         if (!baseLoadStarted) {
-          startBaseLoad(true);
+          startBaseLoad(false);
         } else if (img.complete && img.naturalWidth > 0) {
           onImageLoaded(true);
         } else if (img.loading === "lazy") {
@@ -545,7 +548,7 @@ export class PinCardComponent {
         if (isIntersecting) {
           if (!isBaseLoaded) {
             if (!baseLoadStarted) {
-              startBaseLoad(false);
+              startBaseLoad(true);
             } else if (img.complete && img.naturalWidth > 0) {
               onImageLoaded(true);
             } else if (img.loading === "lazy") {
@@ -796,7 +799,7 @@ export class PinCardComponent {
     img.addEventListener("error", onImageError);
 
     const hasIntersectionObserver = "IntersectionObserver" in window;
-    const useDeferredBaseQueue = config.isWideViewport || config.tier !== "fast";
+    const useDeferredBaseQueue = config.isWideViewport || config.tier !== "fast" || !isPriority;
     if (!useDeferredBaseQueue) {
       baseLoadStarted = true;
       baseLoadStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();

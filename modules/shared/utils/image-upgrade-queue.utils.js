@@ -184,9 +184,7 @@ export class ImageBaseQueue {
   enqueue(task) {
     if (!task) return;
     if (task.priority) {
-      let insertIdx = 0;
-      while (insertIdx < this.queue.length && this.queue[insertIdx]?.priority) insertIdx += 1;
-      this.queue.splice(insertIdx, 0, task);
+      this.queue.unshift(task);
     } else {
       this.queue.push(task);
     }

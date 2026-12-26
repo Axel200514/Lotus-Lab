@@ -40,6 +40,25 @@ export class PinListComponent {
     if (Date.now() - stats.renderedAt >= maxWaitMs) {
       return true;
     }
+    if (Array.isArray(this.lastBatchImages) && this.lastBatchImages.length > 0 && typeof window !== "undefined") {
+      const vh = window.innerHeight || 800;
+      let visibleTotal = 0;
+      let visibleSettled = 0;
+      for (const img of this.lastBatchImages) {
+        if (!img || !img.isConnected || typeof img.getBoundingClientRect !== "function") continue;
+        const rect = img.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        if (rect.bottom >= 0 && rect.top <= vh) {
+          visibleTotal += 1;
+          if ((img.complete && img.naturalWidth > 0) || img.classList.contains("loaded") || img.classList.contains("error")) {
+            visibleSettled += 1;
+          }
+        }
+      }
+      if (visibleTotal > 0 && visibleSettled / visibleTotal >= minRatio) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -67,8 +86,15 @@ export class PinListComponent {
 
   promoteUnsettledCards() {
     if (!Array.isArray(this.lastBatchImages) || this.lastBatchImages.length === 0) return;
+    const vh = typeof window !== "undefined" ? (window.innerHeight || 800) : 800;
     for (const img of this.lastBatchImages) {
       if (img && img.isConnected && img.loading === "lazy" && !(img.complete && img.naturalWidth > 0)) {
+        if (typeof img.getBoundingClientRect === "function") {
+          const rect = img.getBoundingClientRect();
+          if (rect.height > 0 && (rect.bottom < -200 || rect.top > vh + 400)) {
+            continue;
+          }
+        }
         if (typeof img._promoteToEager === "function") {
           img._promoteToEager();
         } else {
