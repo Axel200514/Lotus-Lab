@@ -74,8 +74,9 @@
   <link rel="preconnect" href="https://safebooru.org">
   <link rel="dns-prefetch" href="https://safebooru.org">
 
-  <link rel="modulepreload" href="./app/app.js?v=6.35">
-  <link rel="modulepreload" href="./app/app.config.js?v=6.5">
+  <link rel="modulepreload" href="./app/app.js?v=6.42">
+  <link rel="modulepreload" href="./app/app.config.js?v=6.40">
+  <link rel="modulepreload" href="./modules/core/services/season.service.js?v=6.40">
   <link rel="modulepreload" href="./app/app.routes.js?v=6.5">
   <link rel="modulepreload" href="./modules/core/services/network.service.js?v=6.33">
   <link rel="modulepreload" href="./modules/core/services/http.service.js?v=6.33">
@@ -86,19 +87,19 @@
   <link rel="modulepreload" href="./modules/pins/components/pin-list/pin-list.component.js?v=6.35">
   <link rel="modulepreload" href="./modules/pins/components/pin-card/pin-card.component.js?v=6.35">
 
-  <link rel="stylesheet" href="./styles/variables.css?v=6.5">
-  <link rel="stylesheet" href="./styles/reset.css?v=6.5">
+  <link rel="stylesheet" href="./styles/variables.css?v=6.37">
+  <link rel="stylesheet" href="./styles/reset.css?v=6.37">
   <link rel="stylesheet" href="./styles/layout.css?v=6.32">
-  <link rel="stylesheet" href="./styles/utilities.css?v=6.19">
-  <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.19">
-  <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.32">
-  <link rel="stylesheet" href="./modules/shared/components/modal/modal.component.css?v=6.10">
-  <link rel="stylesheet" href="./modules/shared/components/pwa-install/pwa-install.component.css?v=6.23">
-  <link rel="stylesheet" href="./modules/pins/components/pin-card/pin-card.component.css?v=6.35">
-  <link rel="stylesheet" href="./modules/explore/components/explore-main/explore-main.component.css?v=6.25">
-  <link rel="stylesheet" href="./modules/search/components/search-bar/search-bar.component.css?v=6.5">
-  <link rel="stylesheet" href="./modules/search/components/tag-filter/tag-filter.component.css?v=6.5">
-  <link rel="stylesheet" href="./modules/saved/components/saved-list/saved-list.component.css?v=6.35">
+  <link rel="stylesheet" href="./styles/utilities.css?v=6.37">
+  <link rel="stylesheet" href="./modules/shared/components/loader/loader.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/shared/components/navbar/navbar.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/shared/components/modal/modal.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/shared/components/pwa-install/pwa-install.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/pins/components/pin-card/pin-card.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/explore/components/explore-main/explore-main.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/search/components/search-bar/search-bar.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/search/components/tag-filter/tag-filter.component.css?v=6.37">
+  <link rel="stylesheet" href="./modules/saved/components/saved-list/saved-list.component.css?v=6.37">
 
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="48x48" href="/docs/assets/favicon-48x48.png?v=2">
@@ -537,6 +538,97 @@
     </aside>
   </template>
 
-  <script type="module" src="./app/app.js?v=6.35"></script>
+  <template id="season-particle-template">
+    <span class="season-particle" aria-hidden="true"></span>
+  </template>
+
+  <template id="season-switcher-template">
+    <div class="season-wrap">
+      <div class="season-callout lotus-orbit-border d-none" role="status" aria-live="polite">
+        <div class="season-callout-body">
+          <strong class="season-callout-title">You found me!</strong>
+          <span class="season-callout-desc">Secret Seasons unlocked. Tap below to bend the weather.</span>
+        </div>
+        <svg class="season-callout-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </div>
+      <div class="season-menu lotus-orbit-border d-none" role="menu"></div>
+      <div class="season-trigger-wrap">
+        <span class="season-beacon" aria-hidden="true"></span>
+        <button type="button" class="season-btn lotus-orbit-border" aria-haspopup="menu" aria-expanded="false">
+          <span class="season-btn-label"></span>
+          <span class="season-btn-caret" aria-hidden="true">▴</span>
+        </button>
+      </div>
+    </div>
+  </template>
+
+  <template id="season-option-template">
+    <button type="button" class="season-option" role="menuitem"></button>
+  </template>
+
+  <template id="season-lock-icon-template">
+    <svg class="season-lock-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+    </svg>
+  </template>
+
+  <template id="season-spotlight-template">
+    <div class="season-spotlight" aria-hidden="true">
+      <div class="season-spotlight-beam"></div>
+    </div>
+  </template>
+
+  <template id="season-confirm-template">
+    <div class="saved-confirm-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="season-confirm-title" aria-describedby="season-confirm-desc">
+      <div class="saved-confirm-card lotus-orbit-border">
+        <div class="saved-confirm-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </div>
+        <h2 class="saved-confirm-title" id="season-confirm-title">Wait... are you sure?</h2>
+        <p class="saved-confirm-desc" id="season-confirm-desc">This experimental season is completely unstable and might break the site. Continue anyway?</p>
+        <div class="saved-confirm-actions">
+          <button type="button" class="saved-confirm-cancel">Never mind</button>
+          <button type="button" class="saved-confirm-accept">I dare you</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="season-hint-template">
+    <div class="season-hint lotus-orbit-border" role="status" aria-live="polite">
+      <span class="season-hint-text">Scroll down...</span>
+      <svg class="season-hint-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <polyline points="19 12 12 19 5 12"></polyline>
+      </svg>
+    </div>
+  </template>
+
+  <template id="season-veil-template">
+    <div class="season-veil" aria-hidden="true">
+      <div class="season-veil-band season-veil-s1"></div>
+      <div class="season-veil-band season-veil-s2"></div>
+      <div class="season-veil-band season-veil-s3"></div>
+    </div>
+  </template>
+
+  <template id="season-notice-template">
+    <div class="saved-confirm-backdrop season-notice-backdrop" role="dialog" aria-modal="true">
+      <aside class="season-notice lotus-orbit-border" role="status" aria-live="polite">
+        <strong class="season-notice-title"></strong>
+        <p class="season-notice-desc"></p>
+        <span class="season-notice-hint">Tap anywhere to continue</span>
+      </aside>
+    </div>
+  </template>
+
+  <script type="module" src="./app/app.js?v=6.42"></script>
 </body>
 </html>

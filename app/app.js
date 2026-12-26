@@ -1,5 +1,5 @@
 import { AppRouter } from "./app.routes.js?v=6.5";
-import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.5";
+import { APP_ROUTES, API_CONFIG } from "./app.config.js?v=6.40";
 import { NavbarComponent } from "../modules/shared/components/navbar/navbar.component.js?v=6.5";
 import { ModalComponent } from "../modules/shared/components/modal/modal.component.js?v=6.35";
 import { LoaderComponent } from "../modules/shared/components/loader/loader.component.js?v=6.19";
@@ -15,6 +15,9 @@ import { ExploreService } from "../modules/explore/services/explore.service.js?v
 import { StorageUtils } from "../modules/shared/utils/storage.utils.js?v=6.24";
 import { NetworkService } from "../modules/core/services/network.service.js?v=6.33";
 import { showToast } from "../modules/shared/utils/ui.utils.js?v=6.10";
+import { initSeasonTheme, isSeasonCommand, isSeasonCommandPrefix, isAltCommand, isAltCommandPrefix, isRevTerminal, triggerAltCommand, triggerTerminalEscape, hasSeasonOverride, enableSeasonOverride } from "../modules/core/services/season.service.js?v=6.40";
+
+initSeasonTheme();
 
 if ("scrollRestoration" in history) {
   history.scrollRestoration = "manual";
@@ -42,7 +45,7 @@ const FALLBACK_TAGS = [
   { label: "Evangelion", query: "neon_genesis_evangelion" },
   { label: "Madoka Magica", query: "mahou_shoujo_madoka_magica" },
   { label: "Cyberpunk", query: "cyberpunk" },
-  { label: "NieR Automata", query: "nier:_automata" },
+  { label: "Nier Automata", query: "nier:automata" },
   { label: "Persona", query: "persona_5" },
   { label: "Pokemon", query: "pokemon" },
   { label: "Zelda", query: "the_legend_of_zelda" },
@@ -1013,6 +1016,45 @@ class LotusApp {
     clearTimeout(this.recentSearchTimer);
     const clean = (query || "").trim();
     const source = meta?.source || "submit";
+
+    if (isRevTerminal()) {
+      if (isSeasonCommand(clean) || isAltCommand(clean)) {
+        this.searchBar.setValue("");
+        this.searchBar.blur();
+        triggerTerminalEscape();
+      }
+      return;
+    }
+
+    if (isAltCommand(clean)) {
+      this.searchBar.setValue("");
+      this.searchBar.blur();
+      if (this.currentMode === "search" && isAltCommandPrefix(this.currentQuery)) {
+        this.router.navigate(APP_ROUTES.home, { replace: true });
+      }
+      triggerAltCommand();
+      return;
+    }
+
+    if (source === "debounce" && isAltCommandPrefix(clean)) {
+      return;
+    }
+
+    if (!hasSeasonOverride()) {
+      if (isSeasonCommand(clean)) {
+        this.searchBar.setValue("");
+        this.searchBar.blur();
+        if (this.currentMode === "search" && isSeasonCommandPrefix(this.currentQuery)) {
+          this.router.navigate(APP_ROUTES.home, { replace: true });
+        }
+        enableSeasonOverride();
+        return;
+      }
+
+      if (source === "debounce" && isSeasonCommandPrefix(clean)) {
+        return;
+      }
+    }
 
     if (!clean) {
       if (source === "debounce" && this.currentMode !== "search") {
