@@ -1,0 +1,1046 @@
+.season-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 970;
+  background: radial-gradient(
+    ellipse 310px 230px at calc(100% - 175px) calc(100% - 115px),
+    rgba(255, 252, 240, 0.08) 0%,
+    rgba(var(--brand-rgb), 0.1) 34%,
+    rgba(4, 6, 10, 0.56) 66%,
+    rgba(3, 5, 8, 0.93) 100%
+  );
+  opacity: 0;
+  transform: scale(1.9);
+  transform-origin: 88% 88%;
+  transition: opacity 0.32s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.season-spotlight.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.season-spotlight-beam {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='fb' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='34'/%3E%3C/filter%3E%3ClinearGradient id='fg' x1='470' y1='0' x2='875' y2='890' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23fffbeb' stop-opacity='0.14'/%3E%3Cstop offset='52%25' stop-color='%23fffbeb' stop-opacity='0.08'/%3E%3Cstop offset='88%25' stop-color='%23fffbeb' stop-opacity='0.16'/%3E%3Cstop offset='100%25' stop-color='%23fffbeb' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon points='450,-20 505,-20 1040,735 660,1010' fill='url(%23fg)' filter='url(%23fb)'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+  animation: season-beam-pulse 2.8s ease-in-out infinite alternate;
+}
+
+.season-wrap {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 980;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  transform-origin: right bottom;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.season-wrap.is-guiding {
+  transform: translate3d(-26px, -22px, 0) scale(1.38);
+}
+
+.season-callout {
+  --orbit-size: 380px;
+  --orbit-speed: 3.6s;
+  --orbit-radius: 16px;
+  --orbit-base: rgba(var(--brand-rgb), 0.34);
+  --orbit-color: rgba(var(--brand-rgb), 0.72);
+  position: relative;
+  max-width: 244px;
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62);
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.95);
+  transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+}
+
+.season-callout.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.season-callout-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+}
+
+.season-callout-title {
+  color: var(--brand-pale);
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.season-callout-desc {
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  line-height: 1.38;
+  opacity: 0.9;
+}
+
+.season-callout-arrow {
+  color: var(--brand-pale);
+  margin-right: 14px;
+  animation: season-arrow-bob 1.2s ease-in-out infinite;
+}
+
+.season-menu {
+  --orbit-size: 420px;
+  --orbit-speed: 6s;
+  --orbit-radius: 16px;
+  position: relative;
+  min-width: 172px;
+  padding: 7px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.season-option {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.season-option:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.season-option.is-active {
+  background: rgba(var(--brand-rgb), 0.24);
+  color: #ffffff;
+}
+
+.season-option-extra {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 3px;
+  padding-top: 9px;
+  color: var(--brand-pale);
+}
+
+.season-option-extra.is-danger {
+  display: block;
+  color: #fb7185;
+  background: rgba(220, 38, 38, 0.16);
+  border-top-color: rgba(244, 63, 94, 0.45);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  animation: fx-hard-a 0.24s steps(2, end) infinite, fx-danger-blink 0.8s steps(2, end) infinite;
+}
+
+.season-option-extra.is-danger::before,
+.season-option-extra.is-danger::after {
+  padding: inherit;
+  text-align: inherit;
+}
+
+.season-option-extra.is-danger:hover {
+  background: rgba(220, 38, 38, 0.28);
+  color: #ffffff;
+}
+
+.season-option-extra.is-locked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.03);
+  border-top-color: rgba(255, 255, 255, 0.08);
+  opacity: 0.78;
+}
+
+.season-option-extra.is-locked:hover {
+  background: rgba(185, 28, 28, 0.14);
+  color: #fca5a5;
+}
+
+.season-lock-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.season-trigger-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.season-beacon {
+  position: absolute;
+  inset: -4px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--brand-pale);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.season-wrap.is-guiding .season-beacon {
+  animation: season-beacon-ring 1.6s ease-out infinite;
+}
+
+.season-btn {
+  --orbit-size: 280px;
+  --orbit-speed: 5.2s;
+  --orbit-radius: var(--radius-full);
+  --orbit-base: rgba(var(--brand-rgb), 0.34);
+  --orbit-color: rgba(var(--brand-rgb), 0.56);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  transition: transform var(--transition-spring-fast);
+}
+
+.season-btn-caret {
+  display: inline-block;
+  line-height: 1;
+  transition: transform 0.22s ease;
+}
+
+.season-btn[aria-expanded="true"] .season-btn-caret {
+  transform: rotate(180deg);
+}
+
+.season-wrap.is-guiding .season-btn {
+  --orbit-speed: 2.2s;
+  --orbit-color: rgba(var(--brand-rgb), 0.88);
+}
+
+.season-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.season-btn:active {
+  transform: scale(0.95);
+}
+
+.season-hint {
+  --orbit-size: 260px;
+  --orbit-speed: 3.4s;
+  --orbit-radius: var(--radius-full);
+  --orbit-base: rgba(var(--brand-rgb), 0.34);
+  --orbit-color: rgba(var(--brand-rgb), 0.72);
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 985;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+  opacity: 0;
+  transform: translate3d(-50%, 14px, 0);
+  transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.season-hint.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.season-hint-arrow {
+  color: var(--brand-pale);
+  animation: season-arrow-bob 1s ease-in-out infinite;
+}
+
+.season-hint.is-corrupt {
+  --orbit-speed: 2s;
+  --orbit-base: rgba(220, 38, 38, 0.48);
+  --orbit-color: rgba(244, 63, 94, 0.88);
+  --orbit-peak: #ffffff;
+  --orbit-bg: #120408;
+  top: calc(var(--header-height) + 14px);
+  bottom: auto;
+  color: #fda4af;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.season-hint.is-corrupt .season-hint-arrow {
+  color: #fb7185;
+  transform: rotate(180deg);
+  animation: fx-arrow-up 1s ease-in-out infinite;
+}
+
+body.fx-state-1 .brand-name,
+body.fx-state-1 .category-chip:nth-child(3n) {
+  animation: fx-mild-twitch 6.4s steps(2, end) infinite;
+}
+
+body.fx-state-1 .pin-card:nth-child(5n+2) .pin-media-wrapper {
+  animation: fx-mild-card 7.8s steps(2, end) infinite;
+}
+
+body.fx-state-2::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(153, 27, 27, 0.24) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0px, rgba(0, 0, 0, 0.14) 1px, transparent 1px, transparent 3px);
+  animation: fx-bg-flicker 3.2s steps(2, end) infinite;
+}
+
+body.fx-state-2 .brand-name {
+  animation: fx-hard-a 0.34s steps(2, end) infinite;
+}
+
+body.fx-state-2 .header {
+  animation: fx-warn-bar 2.8s steps(2, end) infinite;
+}
+
+body.fx-state-2 .search-container {
+  border-color: rgba(244, 63, 94, 0.56);
+}
+
+body.fx-state-2 .category-chip:nth-child(odd) {
+  animation: fx-warn-chip 3.1s steps(2, end) infinite;
+}
+
+body.fx-state-2 .category-chip:nth-child(even) {
+  animation: fx-warn-chip 4.3s steps(2, end) -1.6s infinite;
+}
+
+body.fx-state-2 .pin-card:nth-child(3n) .pin-media-wrapper {
+  animation: fx-warn-card 3.4s steps(2, end) infinite;
+}
+
+body.fx-state-2 .pin-card:nth-child(4n+1) .pin-media-wrapper {
+  animation: fx-warn-card 4.6s steps(2, end) -2.1s infinite;
+}
+
+body.fx-state-3 {
+  background: #030203 !important;
+}
+
+body.fx-state-3::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 44%, rgba(16, 2, 6, 0.44) 0%, rgba(2, 0, 2, 0.94) 84%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.34) 0px, rgba(0, 0, 0, 0.34) 2px, rgba(120, 8, 24, 0.08) 2px, rgba(120, 8, 24, 0.08) 4px);
+  animation: fx-fatal-strobe 2.1s steps(2, end) infinite;
+}
+
+body.fx-state-3::after {
+  content: "";
+  position: fixed;
+  left: -6%;
+  top: 0;
+  width: 112%;
+  height: 18vh;
+  z-index: 49;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(220, 38, 38, 0.26) 0%,
+    rgba(0, 0, 0, 0.72) 28%,
+    rgba(34, 211, 238, 0.18) 56%,
+    rgba(244, 63, 94, 0.3) 82%,
+    transparent 100%
+  );
+  animation: fx-fatal-tear 1.65s steps(3, end) infinite;
+}
+
+body.fx-state-3 .header {
+  background: rgba(5, 2, 4, 0.96) !important;
+  border-bottom-color: rgba(185, 28, 28, 0.52) !important;
+  animation: fx-fatal-bar 1.7s steps(2, end) infinite;
+}
+
+body.fx-state-3 .brand-name {
+  opacity: 0.58;
+  animation: fx-hard-a 0.28s steps(2, end) infinite;
+}
+
+body.fx-state-3 .nav-links,
+body.fx-state-3 .header-info-btn,
+body.fx-state-3 .categories-bar,
+body.fx-state-3 .pins-masonry {
+  opacity: 0.34;
+  transition: opacity 0.6s ease;
+}
+
+body.fx-state-3 .category-chip:nth-child(odd) {
+  animation: fx-fatal-chip 1.5s steps(2, end) infinite;
+}
+
+body.fx-state-3 .category-chip:nth-child(even) {
+  animation: fx-fatal-chip 2.2s steps(2, end) -0.8s infinite;
+}
+
+body.fx-state-3 .pin-card:nth-child(3n) .pin-media-wrapper {
+  --fx-x1: -12px;
+  --fx-y1: 3px;
+  --fx-sk1: -9deg;
+  --fx-sc1: 1;
+  --fx-op1: 0.35;
+  --fx-x2: 10px;
+  --fx-y2: -4px;
+  --fx-sk2: 7deg;
+  --fx-op2: 0.88;
+  --fx-x3: -5px;
+  --fx-y3: 2px;
+  --fx-op3: 0.5;
+  animation: fx-fatal-card 1.8s steps(2, end) infinite;
+}
+
+body.fx-state-3 .pin-card:nth-child(3n+1) .pin-media-wrapper {
+  --fx-x1: 11px;
+  --fx-y1: -3px;
+  --fx-sk1: 8deg;
+  --fx-sc1: 1;
+  --fx-op1: 0.28;
+  --fx-x2: -9px;
+  --fx-y2: 4px;
+  --fx-sk2: -6deg;
+  --fx-op2: 0.84;
+  --fx-x3: 4px;
+  --fx-y3: -1px;
+  --fx-op3: 0.45;
+  animation: fx-fatal-card 2.4s steps(2, end) -0.7s infinite;
+}
+
+body.fx-state-3 .pin-card:nth-child(3n+2) .pin-media-wrapper {
+  --fx-x1: -8px;
+  --fx-y1: -5px;
+  --fx-sk1: -11deg;
+  --fx-sc1: 0.96;
+  --fx-op1: 0.22;
+  --fx-x2: 9px;
+  --fx-y2: 3px;
+  --fx-sk2: 6deg;
+  --fx-op2: 0.9;
+  --fx-x3: -3px;
+  --fx-y3: 1px;
+  --fx-op3: 0.55;
+  animation: fx-fatal-card 2.9s steps(2, end) -1.3s infinite;
+}
+
+body.fx-state-3 .pin-card,
+body.fx-state-3 .category-chip,
+body.fx-state-3 .nav-btn,
+body.fx-state-3 .header-info-btn {
+  cursor: not-allowed !important;
+}
+
+body.fx-state-3 .search-container {
+  position: relative;
+  z-index: 60;
+  background: rgba(14, 4, 8, 0.96) !important;
+  border-color: rgba(220, 38, 38, 0.72) !important;
+  box-shadow: 0 0 24px rgba(185, 28, 28, 0.35);
+}
+
+body.is-fatal-404 {
+  background-color: #030204 !important;
+  background-image: radial-gradient(circle at 50% 28%, rgba(127, 29, 29, 0.22) 0%, rgba(3, 2, 4, 0) 62%) !important;
+}
+
+body.is-fatal-404 .not-found-header {
+  background: rgba(4, 2, 4, 0.94);
+  border-bottom-color: rgba(127, 29, 29, 0.28);
+}
+
+body.is-fatal-404 .not-found-card {
+  background: rgba(10, 5, 8, 0.94);
+  border-color: rgba(153, 27, 27, 0.36);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.9);
+}
+
+body.is-fatal-404 .not-found-emblem {
+  --radar-speed: 9s;
+  opacity: 0.62;
+}
+
+body.is-fatal-404 .not-found-code {
+  background: linear-gradient(135deg, #fca5a5 10%, #dc2626 58%, #450a0a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+body.is-fatal-404 .not-found-title {
+  color: #fecdd3;
+}
+
+body.is-fatal-404 .not-found-desc {
+  color: #a89197;
+}
+
+body.is-fatal-404 .not-found-secondary-btn {
+  display: none;
+}
+
+.fx-out-a,
+.fx-out-b,
+.fx-out-c {
+  pointer-events: none !important;
+  opacity: 0 !important;
+  transition: opacity 0.38s ease, transform 0.44s cubic-bezier(0.55, 0.06, 0.68, 0.19) !important;
+}
+
+.fx-out-a {
+  transform: translate3d(-24px, -12px, 0) skewX(-12deg) scale(0.86) !important;
+}
+
+.fx-out-b {
+  transform: translate3d(22px, 18px, 0) rotate(5deg) scale(0.82) !important;
+}
+
+.fx-out-c {
+  transform: translate3d(0, -16px, 0) scale(0.76) !important;
+}
+
+.fx-out-d {
+  pointer-events: none !important;
+  opacity: 0 !important;
+  transition: opacity 0.11s steps(2, end), transform 0.14s cubic-bezier(0.7, 0, 0.84, 0) !important;
+  transform: translate3d(-56px, 34px, 0) skewX(-34deg) rotate(-14deg) scale(0.45) !important;
+}
+
+.fx-mute {
+  opacity: 0 !important;
+  transition: opacity 0.18s ease !important;
+}
+
+.season-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.96) 0px,
+    rgba(0, 0, 0, 0.96) 2px,
+    rgba(24, 10, 16, 0.92) 2px,
+    rgba(24, 10, 16, 0.92) 4px
+  );
+  overflow: hidden;
+  animation: fx-veil-a 0.88s steps(2, end) forwards;
+}
+
+.season-veil.is-deep {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(185, 28, 28, 0.34) 0%, rgba(6, 1, 3, 0.98) 78%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.94) 0px, rgba(0, 0, 0, 0.94) 2px, rgba(60, 6, 14, 0.88) 2px, rgba(60, 6, 14, 0.88) 4px);
+  animation: fx-veil-b 1.2s steps(3, end) forwards;
+}
+
+.season-veil.is-deep .season-veil-s1 {
+  height: 18%;
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.96), rgba(255, 255, 255, 0.95), rgba(0, 0, 0, 0.92), rgba(220, 38, 38, 0.94));
+  animation-duration: 0.06s;
+}
+
+.season-veil.is-deep .season-veil-s2 {
+  height: 24%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.98), rgba(244, 63, 94, 0.98), rgba(34, 211, 238, 0.92), rgba(255, 255, 255, 0.95));
+  animation-duration: 0.05s;
+}
+
+.season-veil.is-deep .season-veil-s3 {
+  height: 14%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.98), rgba(185, 28, 28, 0.98), rgba(0, 0, 0, 0.96));
+  animation-duration: 0.07s;
+}
+
+.season-veil.is-fatal {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.24) 0%, rgba(127, 29, 29, 0.62) 38%, rgba(2, 0, 1, 0.99) 82%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.96) 0px, rgba(0, 0, 0, 0.96) 2px, rgba(90, 8, 18, 0.92) 2px, rgba(90, 8, 18, 0.92) 4px);
+  animation: fx-veil-b 1.45s steps(3, end) forwards;
+}
+
+.season-veil.is-fatal .season-veil-s1,
+.season-veil.is-fatal .season-veil-s2,
+.season-veil.is-fatal .season-veil-s3 {
+  height: 26%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.98), rgba(220, 38, 38, 0.98), rgba(0, 0, 0, 0.98));
+  animation-duration: 0.045s;
+}
+
+.season-veil-band {
+  position: absolute;
+  left: -6%;
+  width: 112%;
+  opacity: 0.85;
+}
+
+.season-veil-s1 {
+  top: 18%;
+  height: 11%;
+  background: linear-gradient(90deg, rgba(244, 63, 94, 0.72), rgba(56, 189, 248, 0.65), rgba(255, 255, 255, 0.8));
+  animation: fx-slice-a 0.14s steps(2, end) infinite;
+}
+
+.season-veil-s2 {
+  top: 49%;
+  height: 16%;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.7), rgba(255, 255, 255, 0.85), rgba(236, 72, 153, 0.74));
+  animation: fx-slice-b 0.11s steps(2, end) infinite;
+}
+
+.season-veil-s3 {
+  top: 76%;
+  height: 8%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.85), rgba(244, 63, 94, 0.72), rgba(16, 185, 129, 0.65));
+  animation: fx-slice-a 0.16s steps(2, end) reverse infinite;
+}
+
+.fx-shift {
+  position: relative;
+  display: inline-block;
+}
+
+.fx-shift::before,
+.fx-shift::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.fx-shift::before {
+  color: #f43f5e;
+  clip-path: inset(0 0 48% 0);
+}
+
+.fx-shift::after {
+  color: #22d3ee;
+  clip-path: inset(52% 0 0 0);
+}
+
+.fx-shift-soft {
+  animation: fx-soft-a 3.4s steps(2, end) infinite;
+}
+
+.fx-shift-soft::before {
+  animation: fx-soft-b 3.4s steps(2, end) infinite;
+}
+
+.fx-shift-soft::after {
+  animation: fx-soft-c 3.4s steps(2, end) infinite;
+}
+
+.fx-shift-hard {
+  animation: fx-hard-a 0.24s steps(2, end) infinite;
+}
+
+.fx-shift-hard::before {
+  animation: fx-hard-b 0.19s steps(2, end) infinite;
+}
+
+.fx-shift-hard::after {
+  animation: fx-hard-c 0.23s steps(2, end) infinite;
+}
+
+.fx-word-glitch {
+  color: #fb7185;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  margin: 0 0.08em;
+  text-shadow: 0 0 12px rgba(244, 63, 94, 0.55);
+}
+
+.season-notice-backdrop {
+  cursor: pointer;
+}
+
+.season-notice-backdrop.is-alt-bg {
+  background: radial-gradient(circle at 50% 50%, rgba(120, 12, 26, 0.34) 0%, rgba(4, 2, 4, 0.94) 72%);
+}
+
+.not-found-card.is-shifted {
+  border-color: rgba(244, 63, 94, 0.42);
+  animation: fx-soft-card 4.2s steps(2, end) infinite;
+}
+
+.season-notice {
+  --orbit-size: 560px;
+  --orbit-speed: 4.4s;
+  --orbit-radius: 24px;
+  --orbit-base: rgba(var(--brand-rgb), 0.34);
+  --orbit-color: rgba(var(--brand-rgb), 0.72);
+  position: relative;
+  width: min(440px, 100%);
+  padding: 28px 26px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78);
+  transform: translate3d(0, 14px, 0) scale(0.94);
+  transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.season-notice-backdrop.show .season-notice {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.season-notice-title {
+  color: var(--brand-pale);
+  font-size: 1.24rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.season-notice-desc {
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  opacity: 0.92;
+  max-width: 360px;
+}
+
+.season-notice-hint {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.season-notice.is-alt {
+  --orbit-speed: 1.4s;
+  --orbit-base: rgba(220, 38, 38, 0.56);
+  --orbit-color: rgba(244, 63, 94, 0.92);
+  --orbit-peak: #ffffff;
+  --orbit-bg: #120408;
+}
+
+.season-notice-backdrop.show .season-notice.is-alt {
+  animation: fx-card-j 0.36s steps(2, end) infinite;
+}
+
+.season-notice.is-alt .season-notice-title {
+  color: #fda4af;
+  letter-spacing: 0.06em;
+}
+
+@keyframes season-beam-pulse {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+
+@keyframes season-beacon-ring {
+  0% { transform: scale(0.96); opacity: 0.9; }
+  100% { transform: scale(1.22, 1.56); opacity: 0; }
+}
+
+@keyframes season-arrow-bob {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, 4px, 0); }
+}
+
+@keyframes fx-arrow-up {
+  0%, 100% { transform: rotate(180deg) translate3d(0, 0, 0); }
+  50% { transform: rotate(180deg) translate3d(0, 4px, 0); }
+}
+
+@keyframes fx-veil-a {
+  0% { opacity: 0.15; }
+  15% { opacity: 1; }
+  35% { opacity: 0.45; }
+  55% { opacity: 1; }
+  75% { opacity: 0.65; }
+  100% { opacity: 1; }
+}
+
+@keyframes fx-veil-b {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); }
+  16% { opacity: 0.22; transform: translate3d(-12px, 4px, 0) skewX(-6deg); }
+  32% { opacity: 1; transform: translate3d(14px, -6px, 0) skewX(8deg); }
+  48% { opacity: 0.18; transform: translate3d(-8px, 8px, 0) scale(1.04); }
+  66% { opacity: 1; transform: translate3d(10px, -4px, 0) skewX(-5deg); }
+  84% { opacity: 0.45; transform: translate3d(-6px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes fx-slice-a {
+  0% { transform: translate3d(-6%, 0, 0) scaleY(1); }
+  50% { transform: translate3d(7%, -14px, 0) scaleY(0.42); }
+  100% { transform: translate3d(-4%, 12px, 0) scaleY(1.45); }
+}
+
+@keyframes fx-slice-b {
+  0% { transform: translate3d(6%, 0, 0) scaleY(0.6); }
+  50% { transform: translate3d(-8%, 16px, 0) scaleY(1.55); }
+  100% { transform: translate3d(5%, -10px, 0) scaleY(0.75); }
+}
+
+@keyframes fx-soft-card {
+  0%, 88%, 100% { transform: translate3d(0, 0, 0); }
+  91% { transform: translate3d(-3px, 1px, 0) skewX(-1.5deg); }
+  94% { transform: translate3d(3px, -1px, 0) skewX(1.5deg); }
+}
+
+@keyframes fx-soft-a {
+  0%, 78%, 100% { transform: translate3d(0, 0, 0); }
+  81% { transform: translate3d(-4px, 0, 0) skewX(-7deg); }
+  85% { transform: translate3d(4px, 1px, 0) skewX(5deg); }
+  89% { transform: translate3d(-2px, -1px, 0); }
+}
+
+@keyframes fx-soft-b {
+  0%, 78%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  81% { opacity: 0.85; transform: translate3d(-5px, -1px, 0); }
+  86% { opacity: 0.7; transform: translate3d(4px, 1px, 0); }
+}
+
+@keyframes fx-soft-c {
+  0%, 78%, 100% { opacity: 0; transform: translate3d(0, 0, 0); }
+  82% { opacity: 0.82; transform: translate3d(5px, 1px, 0); }
+  87% { opacity: 0.65; transform: translate3d(-4px, -1px, 0); }
+}
+
+@keyframes fx-hard-a {
+  0% { transform: translate3d(0, 0, 0) skewX(0deg); }
+  20% { transform: translate3d(-5px, 1px, 0) skewX(-11deg); }
+  40% { transform: translate3d(5px, -2px, 0) skewX(9deg); }
+  60% { transform: translate3d(-4px, -1px, 0) skewX(-6deg); }
+  80% { transform: translate3d(4px, 2px, 0) skewX(7deg); }
+  100% { transform: translate3d(-2px, 0, 0) skewX(-3deg); }
+}
+
+@keyframes fx-hard-b {
+  0% { opacity: 0.95; transform: translate3d(-7px, -2px, 0); }
+  33% { opacity: 0.65; transform: translate3d(6px, 2px, 0); }
+  66% { opacity: 0.95; transform: translate3d(-5px, 1px, 0); }
+  100% { opacity: 0.8; transform: translate3d(4px, -2px, 0); }
+}
+
+@keyframes fx-hard-c {
+  0% { opacity: 0.9; transform: translate3d(7px, 2px, 0); }
+  33% { opacity: 0.68; transform: translate3d(-6px, -2px, 0); }
+  66% { opacity: 0.92; transform: translate3d(5px, -1px, 0); }
+  100% { opacity: 0.82; transform: translate3d(-4px, 2px, 0); }
+}
+
+@keyframes fx-card-j {
+  0% { transform: translate3d(0, 0, 0) skewX(0deg); }
+  20% { transform: translate3d(-5px, 2px, 0) skewX(-2deg); }
+  40% { transform: translate3d(5px, -2px, 0) skewX(2.5deg); }
+  60% { transform: translate3d(-3px, -2px, 0) skewX(-1.5deg); }
+  80% { transform: translate3d(4px, 2px, 0) skewX(1.5deg); }
+  100% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes fx-mild-twitch {
+  0%, 92%, 100% { transform: translate3d(0, 0, 0); opacity: 1; }
+  94% { transform: translate3d(-3px, 0, 0) skewX(-5deg); opacity: 0.82; }
+  97% { transform: translate3d(2px, 0, 0) skewX(3deg); opacity: 0.94; }
+}
+
+@keyframes fx-mild-card {
+  0%, 94%, 100% { transform: translate3d(0, 0, 0); }
+  96% { transform: translate3d(-4px, 1px, 0) skewX(-2deg); }
+  98% { transform: translate3d(3px, 0, 0); }
+}
+
+@keyframes fx-bg-flicker {
+  0%, 76%, 100% { opacity: 0.42; }
+  78% { opacity: 0.92; }
+  81% { opacity: 0.3; }
+  84% { opacity: 0.78; }
+  88% { opacity: 0.48; }
+}
+
+@keyframes fx-warn-bar {
+  0%, 84%, 100% { transform: translate3d(0, 0, 0); }
+  87% { transform: translate3d(-4px, 0, 0) skewX(-2deg); }
+  90% { transform: translate3d(4px, 1px, 0) skewX(1.5deg); }
+  93% { transform: translate3d(-2px, 0, 0); }
+}
+
+@keyframes fx-warn-chip {
+  0%, 82%, 100% { transform: translate3d(0, 0, 0); opacity: 1; }
+  85% { transform: translate3d(-5px, -2px, 0) skewX(-10deg); opacity: 0.55; }
+  89% { transform: translate3d(4px, 1px, 0) skewX(6deg); opacity: 0.9; }
+}
+
+@keyframes fx-warn-card {
+  0%, 80%, 100% { transform: translate3d(0, 0, 0); opacity: 1; }
+  83% { transform: translate3d(-6px, 2px, 0) skewX(-4deg); opacity: 0.72; }
+  86% { transform: translate3d(5px, -2px, 0) skewX(3deg); opacity: 0.95; }
+  89% { transform: translate3d(-2px, 0, 0); opacity: 0.84; }
+}
+
+@keyframes fx-fatal-strobe {
+  0%, 62%, 100% { opacity: 0.88; }
+  66% { opacity: 1; }
+  70% { opacity: 0.56; }
+  76% { opacity: 0.98; }
+  84% { opacity: 0.72; }
+}
+
+@keyframes fx-fatal-tear {
+  0% { transform: translate3d(-4%, 6vh, 0) scaleY(0.45); opacity: 0; }
+  14% { transform: translate3d(5%, 18vh, 0) scaleY(1.1); opacity: 0.72; }
+  28% { transform: translate3d(-6%, 54vh, 0) scaleY(0.35); opacity: 0.15; }
+  46% { transform: translate3d(4%, 76vh, 0) scaleY(1.3); opacity: 0.82; }
+  64% { transform: translate3d(-5%, 32vh, 0) scaleY(0.5); opacity: 0.12; }
+  82% { transform: translate3d(6%, 86vh, 0) scaleY(0.85); opacity: 0.68; }
+  100% { transform: translate3d(-3%, 12vh, 0) scaleY(0.4); opacity: 0; }
+}
+
+@keyframes fx-fatal-bar {
+  0%, 74%, 100% { transform: translate3d(0, 0, 0); }
+  78% { transform: translate3d(-8px, 1px, 0) skewX(-5deg); }
+  84% { transform: translate3d(7px, -1px, 0) skewX(4deg); }
+  90% { transform: translate3d(-4px, 0, 0); }
+}
+
+@keyframes fx-fatal-chip {
+  0%, 68%, 100% { transform: translate3d(0, 0, 0); opacity: 1; }
+  72% { transform: translate3d(-9px, -3px, 0) skewX(-18deg); opacity: 0.25; }
+  78% { transform: translate3d(8px, 2px, 0) skewX(12deg); opacity: 0.82; }
+  85% { transform: translate3d(-4px, 0, 0); opacity: 0.4; }
+}
+
+@keyframes fx-fatal-card {
+  0%, 60%, 100% { transform: translate3d(0, 0, 0); opacity: 1; }
+  65% { transform: translate3d(var(--fx-x1), var(--fx-y1), 0) skewX(var(--fx-sk1)) scale(var(--fx-sc1)); opacity: var(--fx-op1); }
+  72% { transform: translate3d(var(--fx-x2), var(--fx-y2), 0) skewX(var(--fx-sk2)); opacity: var(--fx-op2); }
+  80% { transform: translate3d(var(--fx-x3), var(--fx-y3), 0); opacity: var(--fx-op3); }
+}
+
+@keyframes fx-danger-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+
+@media (max-width: 768px) {
+  .season-spotlight {
+    transform-origin: 84% 84%;
+    background: radial-gradient(
+      ellipse 235px 195px at calc(100% - 125px) calc(100% - 165px - env(safe-area-inset-bottom, 0px)),
+      rgba(255, 252, 240, 0.08) 0%,
+      rgba(var(--brand-rgb), 0.1) 34%,
+      rgba(4, 6, 10, 0.58) 66%,
+      rgba(3, 5, 8, 0.94) 100%
+    );
+  }
+
+  .season-wrap {
+    right: 14px;
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .season-wrap.is-guiding {
+    transform: translate3d(-8px, -10px, 0) scale(1.16);
+  }
+
+  .season-btn {
+    padding: 8px 14px;
+    font-size: 0.76rem;
+  }
+
+  .season-callout {
+    max-width: 220px;
+  }
+
+  .season-hint {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .season-notice {
+    padding: 24px 20px 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .season-hint.is-corrupt {
+    top: 64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-wrap,
+  .season-spotlight,
+  .season-btn-caret {
+    transition: none;
+  }
+
+  .season-wrap.is-guiding,
+  .season-spotlight {
+    transform: none;
+  }
+
+  .season-spotlight-beam,
+  .season-callout-arrow,
+  .season-hint-arrow,
+  .season-wrap.is-guiding .season-beacon,
+  .season-veil,
+  .season-veil-band,
+  .not-found-card.is-shifted,
+  .fx-shift-soft,
+  .fx-shift-soft::before,
+  .fx-shift-soft::after,
+  .fx-shift-hard,
+  .fx-shift-hard::before,
+  .fx-shift-hard::after,
+  .season-option-extra.is-danger,
+  .season-notice-backdrop.show .season-notice.is-alt,
+  body.fx-state-1 .brand-name,
+  body.fx-state-1 .category-chip:nth-child(3n),
+  body.fx-state-1 .pin-card:nth-child(5n+2) .pin-media-wrapper,
+  body.fx-state-2::before,
+  body.fx-state-2 .brand-name,
+  body.fx-state-2 .header,
+  body.fx-state-2 .category-chip:nth-child(odd),
+  body.fx-state-2 .category-chip:nth-child(even),
+  body.fx-state-2 .pin-card:nth-child(3n) .pin-media-wrapper,
+  body.fx-state-2 .pin-card:nth-child(4n+1) .pin-media-wrapper,
+  body.fx-state-3::before,
+  body.fx-state-3::after,
+  body.fx-state-3 .header,
+  body.fx-state-3 .brand-name,
+  body.fx-state-3 .category-chip:nth-child(odd),
+  body.fx-state-3 .category-chip:nth-child(even),
+  body.fx-state-3 .pin-card:nth-child(3n) .pin-media-wrapper,
+  body.fx-state-3 .pin-card:nth-child(3n+1) .pin-media-wrapper,
+  body.fx-state-3 .pin-card:nth-child(3n+2) .pin-media-wrapper {
+    animation: none;
+  }
+}
