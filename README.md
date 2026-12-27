@@ -124,5 +124,10 @@ Lotus-Lab/
 
 ---
 
-<sub>*Development note: AI-assisted tooling was used occasionally during maintenance for static bug hunting, edge-case auditing, and code review.*</sub>
+<sub>*Development note: AI-assisted tooling was used occasionally during maintenance for static bug hunting, edge-case auditing, code review, and optional off-topic aesthetic extras.*</sub>
+
+<details>
+<summary><sub>*?*</sub></summary>
+<sub>*Tip: Spring, Summer, Autumn, Winter — search what they are called to bend the weather.*</sub>
+</details>
 
